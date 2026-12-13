@@ -18,6 +18,34 @@ export interface Criterion {
 export interface Gate {
   id: string
   label: string
+  description?: string
+  // Whether failing this gate disqualifies a platform by default. Users can toggle each gate.
+  defaultEnabled: boolean
+}
+
+export interface Incident {
+  date: string // ISO date the incident started
+  title: string
+  status: string // e.g. "Resolved 2026-12-14" or "Ongoing as of 2026-12-12"
+  duration?: string
+  scope: string
+  communication: string
+  url: string // primary source (status page / bulletin)
+  sources?: string[]
+}
+
+export interface Credit {
+  label: string
+  url: string
+  note: string
+}
+
+export interface WeightPreset {
+  id: string
+  label: string
+  description: string
+  // criterion id (as string) -> weight; criteria not listed use their default weight
+  weights: Record<string, number>
 }
 
 export interface GateResult {
@@ -43,7 +71,11 @@ export interface Platform {
   // criterion id (as string) -> variant id -> score
   variants?: Record<string, Record<string, number>>
   gates?: Record<string, GateResult>
+  // Not stored in evaluation.json: computed from the gates the user has enabled.
   disqualified?: boolean
+  incidents?: Incident[]
+  // criterion id (as string) -> source URL backing that score
+  sources?: Record<string, string>
   tagline: string
 }
 
@@ -125,6 +157,8 @@ export interface EvalData {
   gates: Gate[]
   excluded: ExcludedEntry[]
   platforms: Platform[]
+  presets?: WeightPreset[]
+  credits?: Credit[]
   scoreLabels: string[]
   categories: Record<string, { label: string; color: string }>
   pricing: PricingData

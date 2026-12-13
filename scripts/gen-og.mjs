@@ -110,7 +110,7 @@ const svg = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
     font-size="16" fill="#334155">·</text>
   <text x="210" y="${H - 20}"
     font-family="Ubuntu, Liberation Sans, Arial, sans-serif"
-    font-size="16" font-weight="600" fill="#22D3EE">24 criteria</text>
+    font-size="16" font-weight="600" fill="#22D3EE">27 criteria</text>
   <text x="325" y="${H - 20}"
     font-family="Ubuntu, Liberation Sans, Arial, sans-serif"
     font-size="16" fill="#334155">·</text>

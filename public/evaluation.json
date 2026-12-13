@@ -62,7 +62,7 @@
    "category": "high",
    "defaultWeight": 4,
    "maxWeight": 5,
-   "description": "Short-lived AWS/cloud creds per stack, no static keys"
+   "description": "Short-lived AWS/cloud creds per stack, no static keys; blast radius: whether the vendor holds long-lived cloud keys"
   },
   {
    "id": 8,
@@ -84,12 +84,12 @@
   },
   {
    "id": 10,
-   "name": "State governance & RBAC",
+   "name": "State governance",
    "short": "State",
    "category": "high",
    "defaultWeight": 4,
    "maxWeight": 5,
-   "description": "Env-isolated state access, fine-grained RBAC, export, cross-state tracking"
+   "description": "Features of managed state: env-isolated state access, fine-grained RBAC, versions, export, cross-state tracking. Where the state lives is scored separately under State custody."
   },
   {
    "id": 11,
@@ -246,28 +246,67 @@
    "defaultWeight": 1,
    "maxWeight": 5,
    "description": "Beyond AWS"
+  },
+  {
+   "id": 25,
+   "name": "State custody",
+   "short": "Custody",
+   "category": "high",
+   "defaultWeight": 3,
+   "maxWeight": 5,
+   "description": "Where state lives. 3 = your own bucket/database through a standard backend; 2 = vendor-managed but stored in storage you own; 1 = vendor holds it, with tfstate export; 0 = vendor holds it in its own format"
+  },
+  {
+   "id": 26,
+   "name": "Graceful degradation",
+   "short": "Degradation",
+   "category": "high",
+   "defaultWeight": 3,
+   "maxWeight": 5,
+   "description": "The vendor's control plane is down for 72 hours: do state, locks, runs, secrets and audit survive, and can you plan/apply from a laptop within an hour? A self-hosted control plane you can't run without still counts as a single point of failure"
+  },
+  {
+   "id": 27,
+   "name": "Exit cost",
+   "short": "Exit",
+   "category": "medium",
+   "defaultWeight": 2,
+   "maxWeight": 5,
+   "description": "Cost of leaving: bulk state and variable export, and whether a vendor cloud {} / remote block sits in every root module instead of a standard backend"
   }
  ],
  "gates": [
   {
    "id": "G1",
-   "label": "No Kubernetes required"
+   "label": "No Kubernetes required",
+   "defaultEnabled": true
   },
   {
    "id": "G2",
-   "label": "Self-hosted runners in your cloud account"
+   "label": "Self-hosted runners in your cloud account",
+   "defaultEnabled": true
   },
   {
    "id": "G3",
-   "label": "Can run a CDK Terrain synth step before plan"
+   "label": "Can run a CDK Terrain synth step before plan",
+   "defaultEnabled": true
   },
   {
    "id": "G4",
-   "label": "Actively maintained (recent releases, ≥3 active committers, core team still on it)"
+   "label": "Actively maintained (recent releases, ≥3 active committers, core team still on it)",
+   "defaultEnabled": true
   },
   {
    "id": "G5",
-   "label": "OpenTofu support (advisory: scored under criterion 2, does not disqualify)"
+   "label": "OpenTofu support",
+   "defaultEnabled": false,
+   "description": "Off by default: missing OpenTofu is penalised through criterion 2 instead. Turn it on to disqualify platforms without OpenTofu."
+  },
+  {
+   "id": "G6",
+   "label": "Recoverable without the vendor",
+   "description": "Off by default. With the vendor's control plane unavailable, can you reach a working plan/apply against current state from a laptop or your own CI within about an hour? Turn it on to disqualify platforms that can't.",
+   "defaultEnabled": false
   }
  ],
  "excluded": [
@@ -297,7 +336,7 @@
     2,
     3,
     3,
-    2,
+    1,
     2,
     2,
     2,
@@ -313,7 +352,10 @@
     2,
     1,
     3,
-    3
+    3,
+    3,
+    2,
+    2
    ],
    "rationales": [
     "Documented CDKTF via custom runner image + before_init synth hooks. Change triggers are path/glob or Rego push-policy based; no turbo-style affected detection.",
@@ -322,13 +364,13 @@
     "Space-scoped RBAC with IdP group bindings and login policies. OIDC SSO on paid plans; SAML SSO and audit trail are Enterprise-only.",
     "Stack dependency DAG with output references, cycle rejection and ordered tracked runs. PR (proposed) runs ignore dependencies; no unknown-value planning.",
     "Scheduled per-stack drift detection on private workers, with notifications and optional auto-reconcile; granular drift RBAC added 2026.",
-    "AWS integration assumes IAM roles per stack (read/write roles, external ID), optionally from the worker; OIDC tokens also available. No static keys.",
-    "Starter+ ≈ $1,667/mo at the default calculator inputs",
+    "AWS integration assumes IAM roles per stack (read/write roles, external ID), optionally from the worker; OIDC tokens also available. No static keys. The AWS integration has Spacelift assume your role with an external ID, or private workers use their instance role, so Spacelift need not store long-lived cloud keys; secrets put in contexts are still held by Spacelift.",
+    "Business — quote only at the default calculator inputs (private workers need Business)",
     "No repo codegen for backend/provider boilerplate. Stacks can be declared via TF provider; Blueprints/Templates are UI self-service (Business+).",
     "Managed state with state import and external state access; space-level access, not resource-level; local dev plan/apply against managed state is limited.",
     "Atlantis-specific guides and PR comment commands, but the migration kit only automates Terraform Cloud exports.",
     "Before/after hooks for init, plan, apply, destroy; custom runner images; plan/approval policies can gate applies (e.g. a cosign verify hook).",
-    "Private module registry with monorepo project roots, OpenTofu, tests and space sharing, but gated to Business tier and above.",
+    "Private module registry with monorepo project roots, OpenTofu, tests and space sharing. The pricing page lists it from Starter (not Free); the private provider registry needs Business.",
     "Infracost integration surfaces cost estimates in runs and PR feedback; no native pricing engine.",
     "Native OPA/Rego policies on plan, push, approval, trigger, login and notification events; policy library and sampling.",
     "AI run summaries and error explanation via Infra Assistant with BYOM (incl. Bedrock). No LLM PR-intent review or trusted-branch instructions found.",
@@ -339,7 +381,10 @@
     "Remote MCP server exposes full GraphQL API and Intent tools with read/write scopes; Infra Assistant build mode. No agentic drift-fix PRs.",
     "No first-class ephemeral/TTL environments; scheduled stack deletion and example preview-env tooling only.",
     "Official spacelift-io/spacelift Terraform provider, actively released, covers stacks, policies, contexts, integrations, workers.",
-    "Terraform, OpenTofu, Terragrunt, Pulumi, CloudFormation, Ansible, Kubernetes across AWS, Azure and GCP."
+    "Terraform, OpenTofu, Terragrunt, Pulumi, CloudFormation, Ansible, Kubernetes across AWS, Azure and GCP.",
+    "With 'Manage state' turned off at stack creation, the stack uses the backend block in your code (for example s3) and Spacelift never stores state. You lose state history and rollback, state import, and external state access, and the choice cannot be changed without recreating the stack.",
+    "With your own backend, state and locks stay in your account and the code already names the backend, so terraform plan/apply works from a laptop or CI with your own role. Spacelift-driven runs, policies, and context and stack env vars are unavailable until it returns.",
+    "With your own backend there is no state migration, but stack definitions, contexts, Rego policies, hooks and spaces must be rebuilt in the replacement. Stacks on Spacelift-managed state need a terraform state pull per stack through a task."
    ],
    "variants": {
     "17": {
@@ -361,7 +406,7 @@
     },
     "G2": {
      "pass": true,
-     "evidence": "Private worker pools in customer AWS account (EC2 ASG module, Docker launcher); credentials can be generated on the worker via instance role. Requires Starter+ or above.",
+     "evidence": "Private worker pools in customer AWS account (EC2 ASG module, Docker launcher); credentials can be generated on the worker via instance role. Requires Business or above: Starter lists only 2 public workers (pricing page, Dec 2026).",
      "url": "https://docs.spacelift.io/concepts/worker-pools"
     },
     "G3": {
@@ -378,10 +423,19 @@
      "pass": true,
      "evidence": "OpenTofu is a first-class workflow tool per stack and module, with dedicated runner image.",
      "url": "https://github.com/spacelift-io/runner-opentofu/releases"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "Stacks created with 'Manage state' off keep their backend block (s3) in code, so with Spacelift down a team runs terraform init/plan/apply locally or in CI against the same bucket using its own IAM role. Any TF_VAR values held in Spacelift contexts must be supplied separately.",
+     "url": "https://support.spacelift.io/articles/1368703477-how-do-i-use-an-existing-s3-managed-terraform-state-with-spacelift"
     }
    },
-   "disqualified": false,
-   "tagline": "Mature, policy-rich TACOS with EC2 workers; key features gated behind $20k+/yr tiers"
+   "tagline": "Mature, policy-rich TACOS with EC2 workers; key features gated behind $20k+/yr tiers",
+   "sources": {
+    "25": "https://support.spacelift.io/articles/1368703477-how-do-i-use-an-existing-s3-managed-terraform-state-with-spacelift",
+    "26": "https://support.spacelift.io/articles/1368703477-how-do-i-use-an-existing-s3-managed-terraform-state-with-spacelift",
+    "27": "https://docs.spacelift.io/vendors/terraform/state-management"
+   }
   },
   {
    "id": "env0",
@@ -413,7 +467,10 @@
     3,
     3,
     3,
-    3
+    3,
+    3,
+    2,
+    2
    ],
    "rationales": [
     "Custom flows can run pnpm/turbo synth before plan. Affected detection is only per-env glob triggers, with no native cdktn or turbo --affected support.",
@@ -422,7 +479,7 @@
     "SAML/OIDC SSO, SCIM, and custom roles scoped to org, project or environment, plus team sync and an audit log (audit on the top tier).",
     "Workflows: YAML DAG (needs), output passing, per-node approvals, live graph. PR plans run per sub-env on deployed outputs, no unknown-value plan.",
     "Per-environment cron drift detection with notifications, AI cause analysis, and auto-remediation that either redeploys or opens a PR.",
-    "Native OIDC for AWS, Azure, GCP and Vault (v2 per-provider audience). Project-scoped creds; agents can use their instance or task role.",
+    "Native OIDC for AWS, Azure, GCP and Vault (v2 per-provider audience). Project-scoped creds; agents can use their instance or task role. With OIDC or the self-hosted agent's instance/task role, env zero need not store long-lived cloud keys; self-hosted agents can also read secrets from your own secret store instead of env zero.",
     "Cloud Pilot ≈ $11,426/mo at the default calculator inputs",
     "env0-discovery.yml declares envs (triggers, PR plan, drift, remote backend) and auto-injects the backend. No provider/version codegen.",
     "Managed remote backend: per-role Read/Write State, state download, S3 self-hosted option, remote plan. Access is per workspace, not per resource.",
@@ -439,7 +496,10 @@
     "Open-source MCP server (deploy/approve/logs/Compass), agent-ready CLI with skill install, Cloud Analyst chat, and drift remediation PRs.",
     "TTL policies, schedules, and automatic environment creation and teardown per pull request.",
     "Official env0/env0 Terraform/OpenTofu provider, actively released (v1.33.0, Sep 2026).",
-    "AWS, Azure, GCP (and OCI) credentials. Runs OpenTofu, Terraform <=1.5, Terragrunt, Pulumi, CloudFormation, Helm, K8s and Ansible."
+    "AWS, Azure, GCP (and OCI) credentials. Runs OpenTofu, Terraform <=1.5, Terragrunt, Pulumi, CloudFormation, Helm, K8s and Ansible.",
+    "env zero's remote backend is opt-in per environment ('Enable Remote State'), and environments using a standard S3 backend in code are supported, with env zero never holding state. You lose the States UI, state access control, remote plans from the CLI and force-unlock. The blog.zanidrak.com comparison marks env zero partial because its managed remote backend only uses your S3 through support; this score is for a backend defined in code.",
+    "With a code-defined backend, state and locks are in your account and terraform plan/apply works from a laptop or CI unchanged. env zero deployments, custom flows and variables held in env zero stop until it returns.",
+    "With a code-defined backend, no state migration is needed, but templates, env0.yml custom flows, projects, variables and approval policies must be rewritten. Environments on the env zero remote backend need state download per environment."
    ],
    "variants": {
     "17": {
@@ -478,10 +538,30 @@
      "pass": true,
      "evidence": "OpenTofu is the default, first-class binary, with version pinning via template setting, ENV0_OPENTOFU_VERSION or .opentofu-version. env zero is an OpenTofu founding member.",
      "url": "https://docs.envzero.com/guides/admin-guide/templates/iac-binaries-versions"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "env zero runs whatever backend the code defines when remote state is not enabled, so with env zero down a team runs terraform init/plan/apply from a laptop or CI against its own S3 state.",
+     "url": "https://docs.envzero.com/guides/admin-guide/remote-backend/self-hosted-remote-state"
     }
    },
-   "disqualified": false,
-   "tagline": "Formerly env0. Mature OpenTofu TACOS: Docker agents, Workflows DAG, OPA, drift; costly at 250 envs"
+   "tagline": "Formerly env0. Mature OpenTofu TACOS: Docker agents, Workflows DAG, OPA, drift; costly at 250 envs",
+   "sources": {
+    "25": "https://docs.envzero.com/guides/admin-guide/remote-backend/self-hosted-remote-state",
+    "26": "https://docs.envzero.com/guides/admin-guide/remote-backend",
+    "27": "https://docs.envzero.com/guides/admin-guide/remote-backend"
+   },
+   "incidents": [
+    {
+     "date": "2025-10-20",
+     "title": "AWS outage affecting env0 services",
+     "status": "Resolved",
+     "duration": "Unknown (tied to the AWS us-east-1 event)",
+     "scope": "Deployment triggers affected by AWS SQS disruption",
+     "communication": "Status page",
+     "url": "https://status.env0.com/incidents/n86mnb56th84"
+    }
+   ]
   },
   {
    "id": "scalr",
@@ -513,7 +593,10 @@
     2,
     2,
     3,
-    3
+    3,
+    3,
+    2,
+    2
    ],
    "rationales": [
     "No native CDKTF/cdktn. Synth possible via pre-init/pre-plan hook + custom runner image; affected-stack detection only via hand-set trigger globs.",
@@ -522,7 +605,7 @@
     "SAML SSO and SCIM on all plans, custom roles, access policies at account/env/workspace scope. Audit logs Enterprise-only.",
     "Run triggers fire downstream after upstream success, cross-env via federation. No DAG, no in-change multi-apply (except Terragrunt run-all/stacks).",
     "Scheduled per-env drift with tag/name filters and time windows, not billed; Teams/Slack alerts with Ignore/Sync/Revert actions.",
-    "Native AWS OIDC provider configurations per env/workspace; agents can also use EC2/ECS role. No static keys needed.",
+    "Native AWS OIDC provider configurations per env/workspace; agents can also use EC2/ECS role. No static keys needed. Recommended setup uses AWS OIDC provider configurations or the agent's EC2/ECS role, so Scalr need not hold long-lived AWS keys.",
     "Business ≈ $1,881/mo at the default calculator inputs",
     "No codegen. No-code workspaces are UI deploys of registry modules; wiring can be declared via Scalr TF provider. Terragrunt stacks supported.",
     "Managed state with version history & export; state-versions:read gates human access per scope. No resource-level RBAC; own-S3 storage is Enterprise.",
@@ -539,7 +622,10 @@
     "Remote MCP server (~50 RBAC tools, drift reports, run logs); writes limited to workspaces/variables. No agents opening remediation PRs.",
     "Ephemeral workspaces with TTL (1-14 days) auto-destroy; no PR-preview environments.",
     "Official Scalr Terraform provider (v3.19.0, Aug 2026) covering workspaces, triggers, hooks, policies, IAM, agent pools.",
-    "Provider configurations for AWS, Azure, GCP plus any Terraform/OpenTofu provider."
+    "Provider configurations for AWS, Azure, GCP plus any Terraform/OpenTofu provider.",
+    "Scalr documents a 'Non-Scalr Backend w/ Customer State Storage' option, where your code's own backend holds state and Scalr only executes runs. You lose CLI-driven runs, state visibility in the UI and Scalr-guaranteed locking. The option is set per new environment and cannot be reverted. A Scalr backend with a customer storage profile (your bucket) is the middle option, scoring 2.",
+    "With a non-Scalr backend, state and locks are in your bucket and the backend block is in code, so a laptop or CI can plan/apply directly. Scalr runs, OPA policies and Scalr-stored variables are unavailable while it is down.",
+    "With a non-Scalr backend, no state migration is needed, but workspace, environment, variable, policy and hook configuration must be recreated elsewhere. Workspaces on the Scalr backend need state export and removal of the remote backend block."
    ],
    "variants": {
     "17": {
@@ -578,10 +664,19 @@
      "pass": true,
      "evidence": "OpenTofu is first-class (per-workspace IaC platform, versions incl. 1.12.x). Note: Terraform is only supported up to 1.5.7 (MPL); newer versions must use OpenTofu.",
      "url": "https://docs.scalr.io/docs/iac-platform"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "In environments using a non-Scalr backend, state stays in your S3/GCS/Azure backend, so plan/apply from a laptop or CI works with your own credentials and no Scalr involvement. This fails for the default Scalr backend unless a storage profile bucket is read manually.",
+     "url": "https://docs.scalr.io/docs/remote-backends"
     }
    },
-   "disqualified": false,
-   "tagline": "Per-run TACO with OpenTofu, OPA, Teams approvals and hooks on every plan"
+   "tagline": "Per-run TACO with OpenTofu, OPA, Teams approvals and hooks on every plan",
+   "sources": {
+    "25": "https://docs.scalr.io/docs/remote-backends",
+    "26": "https://docs.scalr.io/docs/remote-backends",
+    "27": "https://docs.scalr.io/docs/remote-backends"
+   }
   },
   {
    "id": "terramate",
@@ -613,7 +708,10 @@
     2,
     0,
     0,
-    3
+    3,
+    3,
+    3,
+    2
    ],
    "rationales": [
     "No CDK docs. Synth runs as a CI/script step; git change detection per stack dir plus stack `watch` files, so shared-TS-package affected detection is DIY.",
@@ -622,7 +720,7 @@
     "Cloud roles are admin/member only below Enterprise; RBAC, SAML 2.0 and audit logs are Enterprise-only. Apply rights live in your CI/GitHub settings.",
     "Explicit DAG (after/before/wants), ordered runs in one CI job, dependency selection flags. Output sharing is experimental and plans against mock values.",
     "Scheduled drift runs in your CI per stack/tag, synced to Cloud with alerts, AI explanations and reconciliation jobs. Alerts are Slack-only.",
-    "No credential brokering; AWS OIDC comes from your CI (e.g. GitHub OIDC) with per-stack roles wired via codegen. No static keys needed.",
+    "No credential brokering; AWS OIDC comes from your CI (e.g. GitHub OIDC) with per-stack roles wired via codegen. No static keys needed. Terramate Cloud stores no cloud credentials: CI authenticates to it with GitHub OIDC and only sanitised plan data is synced, so cloud creds live only in your CI.",
     "Enterprise — contact sales at the default calculator inputs",
     "generate_hcl/generate_file with hierarchical globals is a true fogg-style generator; Catalyst bundles/components/environments now in the OSS CLI.",
     "Does not manage state; keep your S3 backend with IAM isolation. No state RBAC, locking UI or export features; cross-state tracking only via outputs sharing.",
@@ -639,7 +737,10 @@
     "Open-source MCP server (read-only, local Docker) over stacks, drift, deployments, resources; agent skills repo. Autonomous agents not documented.",
     "No ephemeral environment lifecycle; environments/promote in Catalyst are long-lived.",
     "No Terraform provider for Terramate Cloud (Go SDK and API only).",
-    "Tool-agnostic orchestrator: any cloud/provider Terraform, OpenTofu or Terragrunt can target."
+    "Tool-agnostic orchestrator: any cloud/provider Terraform, OpenTofu or Terragrunt can target.",
+    "Terramate never touches state: you keep your own s3/gcs/azurerm backend, and the docs say it 'doesn't require any access to your state files'. Nothing is lost, because there is no state feature to lose.",
+    "Runs, state, locks and secrets all stay in your CI and cloud accounts. The docs say that if Cloud is unreachable 'the deployments will continue as expected but the deployment will not be synchronized', so you lose only the dashboard, drift view and PR previews, and laptop plan/apply needs no changes. Nothing phones home for licensing.",
+    "Root modules keep a standard backend and the generated Terraform is plain HCL committed to the repo, so no state moves. You still remove the stack.tm.hcl and codegen files and rewrite the CI steps that call `terramate run --changed` for change detection and ordering."
    ],
    "variants": {
     "17": {
@@ -678,10 +779,19 @@
      "pass": true,
      "evidence": "OpenTofu first-class: --tofu-plan-file for Cloud sync, .tofu extension support (v0.15.4), OpenTofu stdlib functions, OpenTofu quickstart.",
      "url": "https://terramate.io/docs/get-started/opentofu"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "There is no vendor in the run path. The CLI runs in your own CI against your own backend, and the docs say deployments continue unsynchronised when Cloud cannot be reached. Plain terraform/tofu from a laptop works unchanged.",
+     "url": "https://terramate.io/docs/cloud/deployments/synchronization-from-cli"
     }
    },
-   "disqualified": true,
-   "tagline": "OSS orchestrator + codegen in your own CI; fogg-grade generation, DIY pipelines"
+   "tagline": "OSS orchestrator + codegen in your own CI; fogg-grade generation, DIY pipelines",
+   "sources": {
+    "25": "https://terramate.io/docs/security/",
+    "26": "https://terramate.io/docs/cloud/deployments/synchronization-from-cli",
+    "27": "https://terramate.io/docs/how-it-works"
+   }
   },
   {
    "id": "stategraph",
@@ -713,7 +823,10 @@
     2,
     0,
     0,
-    3
+    3,
+    3,
+    2,
+    2
    ],
    "rationales": [
     "Native CDKTF engine plus custom pre-plan steps; affected detection via file_patterns/tree_builder scripts. IaaD: no terraform test, .tf.json support unverified.",
@@ -722,7 +835,7 @@
     "Orchestration: GitHub/GitLab login, tag-scoped RBAC. Unified console adds OIDC sign-in (Sep 2026 changelog). SAML on pricing only; IaaD RBAC Enterprise.",
     "In-PR ordered layers; multi-state plan with real unknowns, applied as one atomic transaction; resource-level conflict checks, not project locks.",
     "Scheduled drift per tag query; opens a GitHub issue; optional auto-reconcile. More than one schedule per repo needs Enterprise (every hosted tier).",
-    "Documented AWS OIDC setup plus an OIDC hardening guide; per-workflow and per-environment role selection.",
+    "Documented AWS OIDC setup plus an OIDC hardening guide; per-workflow and per-environment role selection. Static keys, if used, live in GitHub/GitLab secrets and not on the Stategraph server, and OIDC is the documented default, so the control plane holds no long-lived cloud credentials.",
     "Professional ≈ $1,499/mo at the default calculator inputs",
     "config_builder, tree_builder, indexer and centralized config generate orchestrator config only. No backend/provider codegen like fogg.",
     "IaaD: Postgres state, plan/apply tokens scoped per state and resource pattern, OIDC group rules, SQL, tfstate export. RBAC is Enterprise-tier.",
@@ -739,7 +852,10 @@
     "Documented SKILL.md skills drive the CLI/SQL API, with plan-only, resource-scoped agent tokens. No MCP server; no agent drift fixes or PRs.",
     "No ephemeral environment feature.",
     "No Terraform provider for Orchestration or Stategraph.",
-    "AWS, GCP and Azure OIDC guides. Engine-agnostic: works with any Terraform/OpenTofu provider."
+    "AWS, GCP and Azure OIDC guides. Engine-agnostic: works with any Terraform/OpenTofu provider.",
+    "In the best configuration, Orchestration without Infrastructure as a Database, 'your state stays where it is' in your own backend and Stategraph never stores it. You lose the IaaD features: resource-level locks, transactions, SQL and blast radius. If you choose IaaD, state sits as a graph in the server's Postgres; that is your own database when self-hosted (Enterprise), which would score 2.",
+    "The Orchestration server, Stategraph Cloud or your own instance, triggers the GitHub Actions runs, so PR plan/apply and its apply locks stop while it is down. State, backend locks and secrets stay in your accounts and GitHub secrets, so laptop or plain CI plan/apply works unchanged. The self-hosted licensed build checks its key at each start; the docs don't say whether that check calls out to the vendor.",
+    "With Orchestration on a standard backend, no state migrates and the Terraform code has no vendor blocks. .stategraph/config.yml workflows, Gatekeeper rules and RBAC must be rebuilt elsewhere. Leaving IaaD means pulling tfstate per state back into a normal backend."
    ],
    "variants": {
     "17": {
@@ -778,10 +894,19 @@
      "pass": true,
      "evidence": "Advisory: pass. The Stategraph CLI runs tofu by default (TF_CMD, default tofu), and Orchestration supports OpenTofu natively. The IaaD engine is closed source, and self-hosting it needs Enterprise and a licence key, but the 'no OpenTofu' premise does not hold.",
      "url": "https://stategraph.com/docs/cli/tf"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "In Orchestration mode, plans and applies run on your own GitHub Actions/GitLab runners against your own backend with your own secrets. With the server down you run terraform/tofu from a laptop or a plain CI job, with no code changes. This does not hold for IaaD, which needs the server in the plan/apply path.",
+     "url": "https://stategraph.com/docs/get-started/how-it-works"
     }
    },
-   "disqualified": false,
-   "tagline": "Formerly Terrateam. Ex-Terrateam GitOps plus a graph state engine; agent-ready via skills and scoped tokens"
+   "tagline": "Formerly Terrateam. Ex-Terrateam GitOps plus a graph state engine; agent-ready via skills and scoped tokens",
+   "sources": {
+    "25": "https://stategraph.com/docs/get-started/how-it-works",
+    "26": "https://stategraph.com/docs/admin/self-hosting",
+    "27": "https://stategraph.com/docs/get-started/editions"
+   }
   },
   {
    "id": "hcp-terraform",
@@ -813,7 +938,10 @@
     2,
     2,
     3,
-    3
+    3,
+    1,
+    0,
+    1
    ],
    "rationales": [
     "CDKTF deprecated by HashiCorp. Workspaces can synth in agent pre-plan hooks or CI; Stacks cannot run hooks. Affected detection only via trigger patterns.",
@@ -822,7 +950,7 @@
     "SAML SSO from Essentials, team/project permissions, SCIM, IP allowlists. Custom RBAC Premium-only.",
     "Stacks GA: component DAG, planning with unknowns/deferred changes, linked Stacks, per-deployment approvals. Custom auto-approve groups Premium.",
     "Health assessments (drift + continuous validation) on Standard/Premium, notifications on drift; remediation via new run.",
-    "Dynamic provider credentials (OIDC) for AWS per workspace/Stack, separate plan/apply roles, quick setup added 2026.",
+    "Dynamic provider credentials (OIDC) for AWS per workspace/Stack, separate plan/apply roles, quick setup added 2026. Dynamic credentials or agent instance roles avoid storing keys, but static AWS keys set as workspace or variable-set env vars are held by HashiCorp, which is the store in scope of the Dec 2026 breach.",
     "Standard ≈ $8,651/mo at the default calculator inputs",
     "No fogg-style codegen. Stacks declare providers/deployments once per stack; workspace wiring via tfe provider; no-code modules.",
     "Managed state, per-team state read/write permissions, state download as standard tfstate, restore. No resource-level RBAC.",
@@ -839,7 +967,10 @@
     "Terraform MCP server GA (self-hosted, state/run tools, writes gated), official agent skills and tfctl skill, Infragraph LA (US). No agent drift fixes or PRs.",
     "Ephemeral workspaces with auto-destroy schedules; Stacks destroy_all. Not a full preview-env product.",
     "Official hashicorp/tfe provider manages orgs, workspaces, Stacks, policies, teams.",
-    "Provider-agnostic: any Terraform provider; dynamic credentials for AWS, Azure, GCP, Vault."
+    "Provider-agnostic: any Terraform provider; dynamic credentials for AWS, Azure, GCP, Vault.",
+    "HCP Terraform always stores workspace state itself; there is no supported option to keep it in your own bucket. Current and past state versions can be downloaded as raw tfstate through the state-versions API, one workspace at a time.",
+    "State, locks, workspace variables, variable sets and run history all live in HCP Terraform, so nothing runs while it is down. The December 2026 suspension showed this. A team that already scripted state exports to its own storage would be at 1, but HashiCorp does not offer that as a feature. A rebuild path exists outside HashiCorp: Indent's open-source terrafound re-imports state from your code plus read-only cloud lookups (Stategraph's Dec 2026 walkthrough reached a clean plan after supplying one VPC ID and one variable), but values that live only in state, such as random_* results, tls_private_key and workspace variables, may be lost.",
+    "Leaving means pulling state per workspace through the API (there is no bulk export) and replacing the cloud {} or remote block in every root module. Variables and policies are readable through the API, but sensitive variable values cannot be read back."
    ],
    "variants": {
     "17": {
@@ -878,10 +1009,53 @@
      "pass": false,
      "evidence": "Workspace/Stack settings only select Terraform (BSL) versions; no OpenTofu binary option announced or documented as of Sep 2026; OpenTofu cannot use HCP Terraform as a backend-runner platform.",
      "url": "https://developer.hashicorp.com/terraform/cloud-docs/workspaces/settings"
+    },
+    "G6": {
+     "pass": false,
+     "evidence": "State only lives in HCP Terraform, and its API was offline for the whole suspension that began 2026-12-09, so a team without its own state copies could not plan or apply. Even local execution mode keeps state in HCP Terraform.",
+     "url": "https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W"
     }
    },
-   "disqualified": false,
-   "tagline": "Best-in-class Stacks orchestration and registry, but Terraform-only and RUM-priced"
+   "tagline": "Best-in-class Stacks orchestration and registry, but Terraform-only and RUM-priced",
+   "sources": {
+    "25": "https://developer.hashicorp.com/terraform/cloud-docs/api-docs/state-versions",
+    "26": "https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W",
+    "27": "https://developer.hashicorp.com/terraform/cloud-docs/api-docs/state-versions"
+   },
+   "incidents": [
+    {
+     "date": "2026-12-09",
+     "title": "Unauthorized access within the HCP Terraform environment; service suspended (HCSEC-2026-64)",
+     "status": "Ongoing as of 2026-12-13. The status page still shows Investigating / full outage, with the last update on 2026-12-12 and no restoration date.",
+     "duration": "More than 3 days so far (suspended since 2026-12-09 16:13 UTC)",
+     "scope": "HCP Terraform and HCP Waypoint were suspended to contain the access. HashiCorp says a 'small subset of customers' was impacted and notified directly (11 Dec). It has not said whether state, variables, secrets or tokens were accessed, so data exposure is unknown. Self-managed products (Terraform CLI, Vault, Packer, Boundary, Consul, Nomad) are out of scope. This followed a CI compromise found on 2026-12-05, in which two HashiCorp GitHub bot accounts pushed credential-stealing workflows to 12 repositories. HashiCorp found no evidence that the signing key or releases were compromised. It has not said whether the two events are linked.",
+     "communication": "Security bulletin HCSEC-2026-64 on discuss.hashicorp.com, updated 7 Dec (CI), 8 Dec (forensics), 9 Dec (HCP Terraform suspension) and 11 Dec (customers impacted). The status page was updated 9 Dec and 12 Dec, and impacted customers were contacted directly. Updates came every 1 to 3 days with no fixed cadence.",
+     "url": "https://status.hashicorp.com/incidents/01M9DS6RZCX399J3JDHHHVJ65W",
+     "sources": [
+      "https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems-updated-december-8-2026/78844",
+      "https://bleepingcomputer.com/news/security/hashicorp-confirms-terraform-cloud-breach-suspends-services",
+      "https://bleepingcomputer.com/news/security/hashicorp-github-breach-exposes-keys-used-to-publish-software",
+      "https://thehackernews.com/2026/12/hashicorp-confirms-hcp-terraform-breach.html",
+      "https://www.helpnetsecurity.com/2026/12/10/hashicorp-hcp-terraform-breach-service-suspended/"
+     ]
+    },
+    {
+     "date": "2026-01-27",
+     "title": "app.terraform.io unavailable (listed as full outage)",
+     "status": "Resolved",
+     "scope": "HCP Terraform unavailable (details not verified; the status page renders client-side)",
+     "communication": "Status page",
+     "url": "https://status.hashicorp.com/incidents/01KG071XDRQ0Z8H4CN80SGJXWP"
+    },
+    {
+     "date": "2025-03-21",
+     "title": "HCP Terraform Outage",
+     "status": "Resolved",
+     "scope": "Full outage of HCP Terraform (date taken from search snippet, not verified)",
+     "communication": "Status page",
+     "url": "https://status.hashicorp.com/incidents/01JPWPDAQ8057MR4Y7NMK25PFF"
+    }
+   ]
   },
   {
    "id": "opentaco",
@@ -913,7 +1087,10 @@
     0,
     0,
     1,
-    3
+    3,
+    3,
+    3,
+    2
    ],
    "rationales": [
     "No CDKTF docs. You can add synth as a CI/run step, but generate_projects only finds .tf dirs, so cdktn stacks need hand-listed projects and include_patterns.",
@@ -922,7 +1099,7 @@
     "Apply RBAC comes from GitHub teams plus OPA access policies. Self-hosted UI login needs WorkOS. State RBAC and OIDC SSO are CLI-only. No platform audit log.",
     "depends_on plus respect_layers gives layer-by-layer plan/apply in one PR. Statesman flags stale edges. No plan with unknowns; PR-comment UX only.",
     "Scheduled per-project drift runs via the service or backendless GHA. Alerts go to Slack or GitHub Issues, with issue-driven apply to remediate.",
-    "Uses native GHA OIDC to AWS, with aws_role_to_assume per project for separate plan/apply roles. No static keys.",
+    "Uses native GHA OIDC to AWS, with aws_role_to_assume per project for separate plan/apply roles. No static keys. Neither the orchestrator nor Statesman stores cloud credentials: the docs recommend `aws-role-to-assume` OIDC over access keys held as GitHub secrets, so creds exist only inside your runner.",
     "Pro — contact sales at the default calculator inputs",
     "generate_projects only builds the project list from dir globs. It does not generate backend/provider boilerplate, so it is no fogg replacement.",
     "Self-hosted Statesman has TFE-compatible state, prefix-wildcard RBAC, versions/rollback, dependency edges. Dormant since Mar 2026; you run it.",
@@ -939,7 +1116,10 @@
     "No MCP server and no agentic ops.",
     "No ephemeral environment feature.",
     "The opentaco provider manages Statesman units and dependency edges only. It cannot manage PR automation, drift or orgs.",
-    "AWS, GCP and Azure are documented, each with OIDC and lock/plan storage."
+    "AWS, GCP and Azure are documented, each with OIDC and lock/plan storage.",
+    "In documented backendless mode (`no-backend: true`), Digger runs as a GitHub Action against your own s3/gcs/azurerm backend and keeps PR locks in a DynamoDB table, GCS bucket or Azure table in your account. Statesman, the S3-backed TFE-compatible state server, is optional. Backendless mode loses concurrency, run queueing, the UI/dashboard and Statesman RBAC and versioning.",
+    "In backendless mode there is no control plane: runs, PR locks, state and secrets all live in your GitHub Actions and cloud account, and laptop plan/apply needs no changes. With the hosted or self-hosted orchestrator, runs stop when it is down, but switching to backendless is a one-line action input. That path would score 2.",
+    "With a standard backend no state migrates and the Terraform code has no vendor blocks. digger.yml projects, apply requirements and the digger GitHub workflow files must be rewritten. If you used Statesman, its `cloud` blocks and state must be migrated out."
    ],
    "variants": {
     "17": {
@@ -978,10 +1158,19 @@
      "pass": true,
      "evidence": "OpenTofu is first-class: set 'opentofu: true' per project and use the setup-opentofu/opentofu-version action inputs. There is a with-opentofu getting-started guide.",
      "url": "https://docs.opentaco.dev/ce/getting-started/with-opentofu"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "The documented backendless mode runs the digger CLI as a plain GitHub Action with locks in your own DynamoDB, GCS or Azure table, so no OpenTaco service is in the path. Even with the orchestrator, state stays in your own backend and terraform/tofu from a laptop works unchanged.",
+     "url": "https://docs.opentaco.dev/ce/howto/backendless-mode"
     }
    },
-   "disqualified": true,
-   "tagline": "Formerly Digger. MIT-licensed PR automation in your own GitHub Actions; vendor focus has moved to AI agents"
+   "tagline": "Formerly Digger. MIT-licensed PR automation in your own GitHub Actions; vendor focus has moved to AI agents",
+   "sources": {
+    "25": "https://docs.opentaco.dev/ce/howto/backendless-mode",
+    "26": "https://docs.opentaco.dev/ce/howto/backendless-mode",
+    "27": "https://docs.opentaco.dev/ce/reference/digger.yml"
+   }
   },
   {
    "id": "pulumi",
@@ -1013,7 +1202,10 @@
     3,
     3,
     2,
-    3
+    3,
+    2,
+    1,
+    1
    ],
    "rationales": [
     "Requires migrating from CDK Terrain; Pulumi TS needs no synth. Per-stack path filters; shared TS package changes fan out via listed globs, not a dep graph.",
@@ -1022,7 +1214,7 @@
     "SAML SSO and custom roles (Pro+), SCIM and unlimited roles (Enterprise), team/stack-scoped permissions, audit logs.",
     "Stack refs + deployment webhooks/Auto Deploy (preview) cascade after upstream apply; no DAG preview with unknowns or ordered multi-apply per change.",
     "Scheduled per-stack drift detection with remediate-drift runs and webhook/Teams alerts (Pro+; on own agents Enterprise).",
-    "Native AWS OIDC in Deployments settings and via ESC environments per stack; no static keys.",
+    "Native AWS OIDC in Deployments settings and via ESC environments per stack; no static keys. ESC's aws-login OIDC provider issues short-lived credentials on each open, and customer-managed agents can use the host's instance role, so no long-lived AWS keys need to sit in Pulumi Cloud. Any static secrets you put in ESC are held by the vendor, though.",
     "Enterprise ≈ $9,477/mo at the default calculator inputs",
     "Backend/provider boilerplate mostly disappears; templates, Automation API and pulumiservice provider wire stacks as code, but no fogg-style codegen.",
     "Managed encrypted state, per-stack team RBAC, local dev previews, CI-only prod via agents; export is Pulumi JSON not tfstate; no resource-level RBAC.",
@@ -1039,7 +1231,10 @@
     "Neo agent acts on drift, opens PRs, runs previews; remote MCP server over stacks and resources.",
     "Review stacks per PR and TTL stacks with scheduled destroy.",
     "Platform fully manageable as code via the Pulumi Service Provider v1.0 (Pulumi-native); no official Terraform provider.",
-    "AWS, Azure, GCP, Kubernetes and any bridged TF provider; ESC covers AWS/Azure/GCP dynamic creds."
+    "AWS, Azure, GCP, Kubernetes and any bridged TF provider; ESC covers AWS/Azure/GCP dynamic creds.",
+    "Pulumi Cloud SaaS holds state in Pulumi's checkpoint format. Self-hosted Pulumi Cloud (Enterprise) puts it in your own MySQL and S3-compatible storage. DIY backends (s3/gs/azblob/postgres) keep state fully in your bucket but drop RBAC/SSO, audit logs, ESC, Deployments, drift detection and central policy enforcement, so they are not a minor feature loss.",
+    "On SaaS, state, ESC environments, Deployments settings and audit all live in Pulumi Cloud, so preview/up stop. Recovery needs a prior `pulumi stack export` and a customer KMS secrets provider (service-managed secrets can't be decrypted without Pulumi), then `pulumi login s3://…` plus `stack import` for each stack. Self-hosting (it can run air-gapped) removes the dependency on Pulumi but makes your own instance the single point of failure.",
+    "Leaving Pulumi Cloud means migrating every stack's state with `pulumi stack migrate` or export/import, which is scriptable but loses update history, and rebuilding ESC environments, Deployments settings and policy enforcement. Programs have no backend block, so code is unchanged. Leaving Pulumi itself means rewriting every program in HCL."
    ],
    "variants": {
     "17": {
@@ -1078,10 +1273,56 @@
      "pass": false,
      "evidence": "Pulumi programs never run Terraform or OpenTofu. TF providers are reused via the bridge, but going back to OpenTofu would mean a second full migration. The engine is Apache-2.0 with self-managed state backends, so there's no licence lock-in.",
      "url": "https://www.pulumi.com/docs/iac/guides/migration/migrating-to-pulumi/from-terraform/"
+    },
+    "G6": {
+     "pass": false,
+     "evidence": "Fails in the recommended SaaS setup: the CLI needs Pulumi Cloud to read state, decrypt service-managed secrets and open ESC environments. Recovery within an hour is only possible with exports you made beforehand (and these may be stale), a KMS/passphrase secrets provider and cloud credentials that don't come from ESC. A self-hosted Pulumi Cloud avoids the vendor dependency but is then a control plane you can't run without.",
+     "url": "https://www.pulumi.com/docs/iac/concepts/state-and-backends/"
     }
    },
-   "disqualified": false,
-   "tagline": "Migrate to Pulumi: strong platform on own EC2 agents, but costly and a full rewrite"
+   "tagline": "Migrate to Pulumi: strong platform on own EC2 agents, but costly and a full rewrite",
+   "sources": {
+    "25": "https://www.pulumi.com/docs/iac/guides/basics/pulumi-cloud-vs-oss/",
+    "26": "https://www.pulumi.com/docs/iac/concepts/state-and-backends/",
+    "27": "https://www.pulumi.com/docs/iac/concepts/state-and-backends/"
+   },
+   "incidents": [
+    {
+     "date": "2026-10-30",
+     "title": "Elevated error rates and intermittent failures across Pulumi Cloud",
+     "status": "Resolved",
+     "duration": "~1.5 hours",
+     "scope": "Platform-wide errors and intermittent failures, including the Pulumi Console",
+     "communication": "Status page updates (investigating → resolved)",
+     "url": "https://status.pulumi.com/incidents/k12803ss9tp8"
+    },
+    {
+     "date": "2026-05-12",
+     "title": "Elevated API error rates and latency",
+     "status": "Resolved",
+     "duration": "~2 hours",
+     "scope": "Pulumi Cloud API, especially ESC endpoints",
+     "communication": "Status page updates",
+     "url": "https://status.pulumi.com/incidents/lg2dzdgv1wns"
+    },
+    {
+     "date": "2026-04-20",
+     "title": "Elevated errors when decrypting ESC environments",
+     "status": "Resolved",
+     "scope": "About 3.3% of ESC decrypt requests failed after a security change, which was rolled back. Not a breach.",
+     "communication": "Status page incident",
+     "url": "https://status.pulumi.com/incidents/xt4d22bv4jdw"
+    },
+    {
+     "date": "2025-09-08",
+     "title": "Issue displaying some previews in Pulumi Cloud",
+     "status": "Resolved",
+     "duration": "~2 hours",
+     "scope": "Some previews failed to display, and previews from a ~20-hour window could not be recovered",
+     "communication": "Status page incident",
+     "url": "https://status.pulumi.com/incidents/n5dx76jjr2wx"
+    }
+   ]
   },
   {
    "id": "terragrunt-scale",
@@ -1113,7 +1354,10 @@
     0,
     1,
     0,
-    2
+    2,
+    3,
+    3,
+    3
    ],
    "rationales": [
     "No CDK Terrain support; synth possible via Terragrunt before_hook or forked workflow step. Affected detection only if units declare the TS files they read.",
@@ -1122,7 +1366,7 @@
     "No platform RBAC: access control = GitHub repo permissions/branch protection + separate plan/apply IAM roles. SSO/audit for the Gruntwork app not documented.",
     "Strong explicit DAG (dependency blocks, Stacks, cycle checks, ordered apply on merge), but plans across unapplied deps use mock_outputs; no downstream re-plan.",
     "Scheduled drift detection GHA workflow with account/path filters; opens a remediation PR per run. Team tier and up; alerting is the PR itself.",
-    "Native AWS OIDC per environment/unit with separate read-only plan and read-write apply roles; no static credentials.",
+    "Native AWS OIDC per environment/unit with separate read-only plan and read-write apply roles; no static credentials. Gruntwork stores no cloud credentials: jobs get short-lived OIDC credentials in your CI. Only the machine-user fallback adds long-lived GitHub PATs, which are kept as CI secrets and give no cloud access.",
     "Enterprise — contact sales at the default calculator inputs",
     "Terragrunt itself is the fogg-class tool: root.hcl includes, generate blocks for backend/provider, remote_state, Stacks codegen. No JS workspace wiring.",
     "No managed state: you run S3 backends (Terragrunt can bootstrap them). Env isolation via IAM roles; standard tfstate; dependency blocks track cross-state links.",
@@ -1139,7 +1383,10 @@
     "No ops MCP/agent. Gruntwork's MCP server only searches the Gruntwork module library.",
     "No ephemeral environment feature; Stacks make cloning an environment easy but lifecycle is manual.",
     "No Terraform provider for managing the platform; configuration lives in .gruntwork/*.hcl in the repo.",
-    "Terragrunt is cloud-agnostic; Pipelines has AWS, Azure and GCP OIDC plus custom auth. Free tier limited to AWS."
+    "Terragrunt is cloud-agnostic; Pipelines has AWS, Azure and GCP OIDC plus custom auth. Free tier limited to AWS.",
+    "State stays in your own S3 (or other) backend through Terragrunt remote_state. Gruntwork says Terragrunt Scale never has direct access to your cloud accounts or state files.",
+    "State, locks, OIDC roles and audit (CloudTrail session names) are all in your AWS accounts, and runs are GitHub Actions jobs. If Gruntwork's backend for the GitHub App goes down, the documented machine-user tokens keep plan on PR and apply/destroy on merge working. Drift detection and the Developer Portal are lost, and the PATs must be provisioned in advance.",
+    "Standard tfstate needs no migration, and units stay plain Terragrunt (OSS). Leaving Scale means deleting the `.gruntwork` config and the Pipelines workflow and replacing them with your own plan/apply CI. Leaving Terragrunt itself would mean rewriting terragrunt.hcl."
    ],
    "variants": {
     "17": {
@@ -1178,10 +1425,19 @@
      "pass": true,
      "evidence": "Gruntwork co-founded OpenTofu; Pipelines defaults to OpenTofu (tf-binary switchable to terraform); versions pinned via .mise.toml.",
      "url": "https://docs.gruntwork.io/2.0/reference/pipelines/terragrunt-version-compatibility/"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "`terragrunt plan/apply` from a laptop works unchanged against your S3 state with your own IAM role. In CI, setting PIPELINES_READ_TOKEN / INFRA_ROOT_WRITE_TOKEN switches Pipelines from the Gruntwork GitHub App to machine users, which Gruntwork documents as the fallback for an outage of its hosted backend.",
+     "url": "https://docs.gruntwork.io/2.0/docs/pipelines/installation/authoverview"
     }
    },
-   "disqualified": false,
-   "tagline": "Terragrunt-native GitOps in your own CI; fogg-class codegen, but mock-output planning"
+   "tagline": "Terragrunt-native GitOps in your own CI; fogg-class codegen, but mock-output planning",
+   "sources": {
+    "25": "https://docs.terragrunt.com/terragrunt-scale/overview/",
+    "26": "https://docs.gruntwork.io/2.0/docs/pipelines/installation/viamachineusers",
+    "27": "https://docs.gruntwork.io/2.0/docs/pipelines/architecture/"
+   }
   },
   {
    "id": "atmos",
@@ -1213,6 +1469,9 @@
     2,
     1,
     0,
+    3,
+    3,
+    2,
     3
    ],
    "rationales": [
@@ -1222,7 +1481,7 @@
     "Atmos Pro login is GitHub OAuth only; workspace-level roles (Viewer/Auditor/Member/Admin/Owner); no SAML/OIDC SSO or per-stack scoping documented.",
     "Explicit component DAG, dependency-ordered apply on merge, stack locking; PR plans mock unknown upstream outputs via yq defaults; GitHub Env approvals.",
     "Atmos Pro: daily + post-merge per-instance drift plans, optional auto-remediate apply, post-apply verification, Slack alerts; available on all tiers.",
-    "GitHub OIDC to AWS/Azure/GCP via Atmos Auth identities per stack; no static credentials; Pro API also authenticated via GitHub OIDC.",
+    "GitHub OIDC to AWS/Azure/GCP via Atmos Auth identities per stack; no static credentials; Pro API also authenticated via GitHub OIDC. Atmos Pro holds no cloud credentials: workflows assume roles through GitHub OIDC in your runners, and Pro itself authenticates with GitHub OIDC. Its GitHub App permissions (workflow dispatch, repo access) are the main blast radius.",
     "Pro Team ≈ $2,400/mo at the default calculator inputs",
     "Reference-class fogg equivalent: YAML stacks with imports/inheritance generate backend, provider, required_providers and arbitrary files per component.",
     "State stays in your own backend (e.g. S3), access governed by your IAM; Pro stores no state. No resource-level RBAC; standard tfstate.",
@@ -1239,7 +1498,10 @@
     "Atmos MCP server plus Atmos Pro MCP (runs, failures, drift analytics); agent write tools and remediation PRs not yet shipped.",
     "Stacks can be templated per env, but no native PR preview/ephemeral environment lifecycle.",
     "No Terraform provider to manage Atmos Pro; configuration is GitOps YAML in the repo (cloudposse/utils provider only reads stack config).",
-    "Cloud-agnostic: any Terraform/OpenTofu provider; Atmos Auth covers AWS, Azure and GCP identities."
+    "Cloud-agnostic: any Terraform/OpenTofu provider; Atmos Auth covers AWS, Azure and GCP identities.",
+    "State sits in your own backend (e.g. S3), configured in stack YAML. Atmos Pro only dispatches your GitHub Actions workflows and stores no state.",
+    "State, Terraform locks and OIDC roles stay in your accounts, but Atmos Pro is what dispatches plan/apply on PR and merge, so automatic runs stop. Its deployment locks and audit log also live in Atmos Pro. You can still run the same workflows by manual workflow_dispatch or `atmos terraform plan/apply` locally, after turning off the Atmos Pro environment protection rule if you enabled it.",
+    "Standard tfstate needs no migration. Leaving Atmos Pro means removing its GitHub App, workflow inputs and settings, and triggering the existing Atmos workflows on PR events directly. Leaving the Atmos framework itself would mean rewriting the stack YAML."
    ],
    "variants": {
     "17": {
@@ -1278,10 +1540,64 @@
      "pass": true,
      "evidence": "OpenTofu first-class: per-component `command: tofu`, toolchain installs pinned tofu versions, OpenTofu-specific features (OCI module packages, module source interpolation) supported.",
      "url": "https://atmos.tools/cli/commands/terraform/usage"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "Atmos Pro locks are advisory and don't block the atmos CLI locally or in CI. `atmos terraform plan/apply` from a laptop, or a manual workflow_dispatch, works against your S3 state with your own credentials. If the optional Atmos Pro custom protection rule gates a GitHub Environment, an admin has to disable it first, which takes minutes.",
+     "url": "https://atmos-pro.com/docs/configure/deployment-locking"
     }
    },
-   "disqualified": false,
-   "tagline": "YAML stack framework (fogg-class codegen) + SaaS that orchestrates your own GitHub Actions"
+   "tagline": "YAML stack framework (fogg-class codegen) + SaaS that orchestrates your own GitHub Actions",
+   "sources": {
+    "25": "https://atmos-pro.com/docs/learn/ordered-deployments",
+    "26": "https://atmos-pro.com/docs/configure/deployment-locking",
+    "27": "https://atmos-pro.com/docs/configure/github-workflows"
+   },
+   "incidents": [
+    {
+     "date": "2026-09-06",
+     "title": "Some Merged Pull Requests Did Not Trigger Their Post-Merge Workflows",
+     "status": "Resolved",
+     "scope": "A deduplication change discarded affected-stack uploads, so some merged PRs never dispatched apply, and the failure was not reported",
+     "communication": "Public incident report on the Atmos Pro status site",
+     "url": "https://atmos-pro.com/status/incidents/2026-09-06-merged-pull-requests-not-dispatched"
+    },
+    {
+     "date": "2026-06-11",
+     "title": "Some Merged Pull Requests Triggered Plan Workflows Instead of Apply",
+     "status": "Resolved",
+     "scope": "During a GitHub webhook delivery outage, some merge events were processed with stale context and dispatched plan instead of apply",
+     "communication": "Public incident report on the Atmos Pro status site",
+     "url": "https://atmos-pro.com/status/incidents/2026-06-11-webhook-delivery-delays"
+    },
+    {
+     "date": "2026-05-26",
+     "title": "Workflow Dispatch Failures and Feature Access Errors Following Platform Update",
+     "status": "Resolved",
+     "duration": "~26 min webhook processing; ~2.5 h until resolved",
+     "scope": "GitHub webhook processing and several features; no customer data lost",
+     "communication": "Public incident report on the Atmos Pro status site",
+     "url": "https://atmos-pro.com/status/incidents/2026-05-26-platform-update-service-disruption"
+    },
+    {
+     "date": "2026-04-20",
+     "title": "Security Bulletin: Supply-Chain Response and Precautionary Credential Rotation",
+     "status": "Resolved",
+     "duration": "~30 min downtime during redeploy",
+     "scope": "Precautionary rotation of integrated-service credentials; vendor reports no evidence of unauthorized access",
+     "communication": "Security bulletin on the Atmos Pro status site",
+     "url": "https://atmos-pro.com/status/incidents/2026-04-21-security-bulletin-supply-chain-response"
+    },
+    {
+     "date": "2026-04-10",
+     "title": "Full Authentication Outage Following a Library Upgrade",
+     "status": "Resolved",
+     "duration": "Mitigated after ~30 min; fully resolved after ~20h46m",
+     "scope": "100% of Atmos Pro sign-ins failed and the dashboard didn't load; the report doesn't say whether dispatches ran",
+     "communication": "Public incident report on the Atmos Pro status site",
+     "url": "https://atmos-pro.com/status/incidents/2026-04-10-authentication-outage"
+    }
+   ]
   },
   {
    "id": "otf",
@@ -1313,7 +1629,10 @@
     1,
     0,
     2,
-    2
+    2,
+    2,
+    1,
+    1
    ],
    "rationales": [
     "No pre-plan hooks. CDK only via CLI-driven runs after CI synth (TFC pattern); no affected-stack detection beyond VCS trigger path patterns.",
@@ -1322,7 +1641,7 @@
     "OIDC/GitHub/GitLab/IAP SSO in the free OSS build; TFC-style teams with org and workspace permissions. No SAML, no IdP group sync, no audit log.",
     "TFC-style run triggers (Apr 2026) queue downstream runs after upstream apply; no DAG, no in-change sequencing, no stacks.",
     "No drift detection or health assessments. Would need scheduled runs driven externally via the API.",
-    "TFC-compatible dynamic provider credentials for AWS, but docs say only GCP is fully tested; EC2 agent instance roles are an alternative.",
+    "TFC-compatible dynamic provider credentials for AWS, but docs say only GCP is fully tested; EC2 agent instance roles are an alternative. Workspace variables, including any AWS keys set there, are stored in OTF's own Postgres; 'sensitive' only hides them in the UI/API. Long-lived keys are avoidable with agent instance roles on EC2 or dynamic credentials.",
     "Self-hosted (TCO) ≈ $135/mo at the default calculator inputs",
     "No codegen or scaffolding. Workspaces can be managed with the tfe provider/API instead.",
     "State in own Postgres, per-workspace read/plan/write/admin, remote-state sharing toggle, standard state pull; no resource-level RBAC.",
@@ -1339,7 +1658,10 @@
     "No MCP. The maintainer suggests using HashiCorp's terraform-mcp-server through TFE API compatibility (untested).",
     "No ephemeral environment feature.",
     "Much of the TFE API is implemented, so hashicorp/tfe provider works for many resources, with documented gaps and bugs.",
-    "Provider-agnostic TF/tofu runner; dynamic creds support AWS, GCP and Azure (only GCP fully tested)."
+    "Provider-agnostic TF/tofu runner; dynamic creds support AWS, GCP and Azure (only GCP fully tested).",
+    "OTF manages state through its TFE-compatible `cloud`/`remote` backend and stores it in your own Postgres (state_versions table). It cannot sit on top of an s3/gcs backend, and moving state out means `terraform state pull` per workspace.",
+    "With otfd down, every root module's `cloud` block fails, and locks, workspace variables and run config sit in OTF's Postgres schema. If Postgres is intact you can redeploy otfd, a single binary, against it. Otherwise a laptop path needs state pulled from the database and backend blocks rewritten, which is undocumented. Nothing phones home and there is no licence check.",
+    "`cloud`/`remote` blocks sit in every root module, and state must be migrated workspace by workspace (state pull, then init -migrate-state to s3). Variables come out through the TFE-compatible API, but there is no bulk export tool."
    ],
    "variants": {
     "17": {
@@ -1378,10 +1700,19 @@
      "pass": true,
      "evidence": "First-class engines are terraform and tofu. The default is set per install and can be overridden per workspace along with the engine version.",
      "url": "https://github.com/leg100/otf/blob/master/docs/docs/engines.md"
+    },
+    "G6": {
+     "pass": false,
+     "evidence": "The OTF instance is the backend: with it down, terraform/tofu cannot plan against current state until otfd is restored or state is pulled out of its Postgres and backends are rewritten in every root module. The docs describe no such path. No vendor is involved (OSS, no licence), but the self-hosted server is a single point of failure.",
+     "url": "https://github.com/leg100/otf/blob/master/docs/docs/tfc_migration.md"
     }
    },
-   "disqualified": true,
-   "tagline": "Free MPL-2.0 open-source TFE clone (Go + Postgres), OpenTofu-ready; single-maintainer risk"
+   "tagline": "Free MPL-2.0 open-source TFE clone (Go + Postgres), OpenTofu-ready; single-maintainer risk",
+   "sources": {
+    "25": "https://github.com/leg100/otf/blob/master/docs/docs/tfc_migration.md",
+    "26": "https://github.com/leg100/otf/blob/master/docs/docs/install.md",
+    "27": "https://github.com/leg100/otf/blob/master/docs/docs/tfe_api.md"
+   }
   },
   {
    "id": "atlantis",
@@ -1413,6 +1744,9 @@
     0,
     0,
     0,
+    3,
+    3,
+    2,
     3
    ],
    "rationales": [
@@ -1422,7 +1756,7 @@
     "No SSO; web UI has basic auth only. Command authz via GitHub team allowlist or GitLab group allowlist, or an external authz script. No audit log.",
     "depends_on + execution_order_group give ordered plan/apply in one PR; all plans are taken up front, so no auto re-plan on upstream outputs or unknowns.",
     "Alpha drift detect/remediate APIs (v0.45+) with Slack/HTTP drift webhooks; no built-in scheduler, you trigger it (cron/CI). Remediation apply is opt-in.",
-    "No credential brokering or OIDC per stack. Uses the server's identity (e.g. EC2 instance role) plus provider assume_role per account; no static keys needed.",
+    "No credential brokering or OIDC per stack. Uses the server's identity (e.g. EC2 instance role) plus provider assume_role per account; no static keys needed. Atlantis stores no cloud keys if you use the host's instance role. But every repo and PR shares that role, and 2026 advisories include RCE through PR-controlled input, so a compromised server can use every account it can assume.",
     "Self-hosted, business hours (TCO) ≈ $90/mo at the default calculator inputs",
     "Project autodiscovery, per-project autoplan when_modified and a hook to load a generated atlantis.yaml; no backend/provider codegen of its own.",
     "Does not manage state; uses your backend (e.g. S3) with isolation via IAM. No state RBAC, versioning UI, export or cross-state dependency tracking.",
@@ -1439,7 +1773,10 @@
     "No MCP server or agentic features.",
     "No ephemeral or preview environment feature.",
     "No official Terraform provider; configuration is server flags, repos.yaml and atlantis.yaml.",
-    "Provider-agnostic: runs any Terraform/OpenTofu provider; deployment guides cover AWS, GCP and Azure."
+    "Provider-agnostic: runs any Terraform/OpenTofu provider; deployment guides cover AWS, GCP and Azure.",
+    "Atlantis never stores state: Terraform/OpenTofu runs on the server against your own backend (e.g. S3), with access governed by IAM.",
+    "There is no vendor, and nothing phones home (licence or dispatch). But the Atlantis server is the only runner, so PR plan/apply stops while it is down, and its PR locks in BoltDB/Redis go with it. State, Terraform locks and credentials stay in your account, and laptop plan/apply works unchanged given a suitable IAM role. The server is stateless enough to redeploy from IaC. Atlantis can't run more than one server replica (the blog.zanidrak.com comparison; HA request runatlantis/atlantis#1571).",
+    "Standard backend, no state migration, and no Atlantis-specific blocks in Terraform code. Leaving means retiring the server and webhook and replacing the small atlantis.yaml / repos.yaml workflows."
    ],
    "variants": {
     "17": {
@@ -1478,10 +1815,63 @@
      "pass": true,
      "evidence": "OpenTofu first-class: --tf-distribution / --default-tf-distribution server-wide and terraform_distribution: opentofu per project; full images bundle OpenTofu.",
      "url": "https://www.runatlantis.io/docs/terraform-versions"
+    },
+    "G6": {
+     "pass": true,
+     "evidence": "With Atlantis down, `terraform plan/apply` from a laptop or any CI works against the same S3/DynamoDB state, given an IAM role equivalent to the server's. Re-deploying the single binary/container from IaC also takes well under an hour.",
+     "url": "https://www.runatlantis.io/docs/provider-credentials"
     }
    },
-   "disqualified": false,
-   "tagline": "Free, self-hosted PR-comment plan/apply with hooks, Conftest policy and OpenTofu"
+   "tagline": "Free, self-hosted PR-comment plan/apply with hooks, Conftest policy and OpenTofu",
+   "sources": {
+    "25": "https://www.runatlantis.io/docs/deployment",
+    "26": "https://www.runatlantis.io/docs/locking",
+    "27": "https://www.runatlantis.io/docs/repo-level-atlantis-yaml"
+   },
+   "incidents": [
+    {
+     "date": "2026-11-21",
+     "title": "GHSA-7v86-958w-j7hj: repo name run as shell source in the external team-allowlist command",
+     "status": "Fixed in v0.50.0",
+     "scope": "High severity; affects setups using an external team-allowlist command",
+     "communication": "GitHub security advisory",
+     "url": "https://github.com/runatlantis/atlantis/security/advisories/GHSA-7v86-958w-j7hj"
+    },
+    {
+     "date": "2026-10-25",
+     "title": "Batch of security advisories fixed in v0.49.0, including critical GHSA-6mjf-4m52-m5cq (clone URL host not validated, allowing fork-protection bypass and RCE)",
+     "status": "Fixed in v0.49.0",
+     "duration": "n/a (self-hosted software vulnerabilities)",
+     "scope": "About 14 advisories: RCE, apply-approval bypasses (plan hijack, Gitea dismissed approvals), allowed_workflows bypass, /api/locks missing auth, symlink escape from the checkout, secret leakage via output: hide, timing attacks on API secrets",
+     "communication": "GitHub security advisories plus a release",
+     "url": "https://github.com/runatlantis/atlantis/security/advisories/GHSA-6mjf-4m52-m5cq",
+     "sources": [
+      "https://github.com/runatlantis/atlantis/security/advisories"
+     ]
+    },
+    {
+     "date": "2026-08-25",
+     "title": "CVE-2026-116676: OS command injection through PR-controlled Terraform workspace enables RCE during plan",
+     "status": "Fixed in v0.47.1",
+     "scope": "High severity; any PR author could run commands on the Atlantis server and use its credentials",
+     "communication": "GitHub security advisory GHSA-rjh2-4xgw-p2hj",
+     "url": "https://github.com/runatlantis/atlantis/security/advisories/GHSA-rjh2-4xgw-p2hj",
+     "sources": [
+      "https://advisories.gitlab.com/golang/github.com/runatlantis/atlantis/CVE-2026-116676/"
+     ]
+    },
+    {
+     "date": "2026-07-02",
+     "title": "CVE-2026-64679: path traversal in workspace handling (out-of-bounds directory deletion/creation)",
+     "status": "Fixed in v0.45.0",
+     "scope": "High severity",
+     "communication": "GitHub security advisory GHSA-26w5-6g95-gj28",
+     "url": "https://github.com/runatlantis/atlantis/security/advisories/GHSA-26w5-6g95-gj28",
+     "sources": [
+      "https://nvd.nist.gov/vuln/detail/CVE-2026-64679"
+     ]
+    }
+   ]
   }
  ],
  "scoreLabels": [
@@ -1576,7 +1966,7 @@
   "platforms": {
    "spacelift": {
     "model": "Annual subscription, worker-gated",
-    "description": "Flat annual tiers; private workers (runners in your account) start at Starter+",
+    "description": "Annual tiers; private workers (runners in your account) start at Business, which is quote only",
     "tiers": [
      {
       "name": "Free",
@@ -1610,9 +2000,9 @@
       "monthlyBasePrice": null
      },
      {
-      "name": "Starter+",
-      "basePrice": 1667,
-      "includedUsers": null,
+      "name": "Starter",
+      "basePrice": 399,
+      "includedUsers": 10,
       "includedResources": null,
       "includedRuns": null,
       "includedStacks": null,
@@ -1620,22 +2010,22 @@
       "perResource": 0,
       "perRun": 0,
       "perStack": 0,
-      "maxUsers": null,
+      "maxUsers": 10,
       "maxResources": null,
       "maxRuns": null,
       "maxStacks": null,
       "estimated": false,
       "quoteOnly": false,
-      "autoSelect": true,
+      "autoSelect": false,
       "features": {
-       "privateWorkers": true,
+       "privateWorkers": false,
        "opa": true,
-       "driftDetection": true,
+       "driftDetection": false,
        "samlSso": false,
        "auditLog": false,
-       "registry": false
+       "registry": true
       },
-      "notes": "$20,000/yr; unlimited users; 1–2 private workers; OIDC SSO; no registry/Blueprints",
+      "notes": "From $399/mo, offered as an annual subscription; 10 users; 2 public workers and no private workers, so it fails G2 for us; policy as code, OIDC SSO and private module registry; no drift detection",
       "source": "https://spacelift.io/pricing",
       "billing": "annual",
       "monthlyBasePrice": null
@@ -1666,7 +2056,7 @@
        "auditLog": false,
        "registry": true
       },
-      "notes": "Quote only; 3 private workers, Blueprints/Templates, module registry",
+      "notes": "Quote only; unlimited users; public or private workers (count not published); adds drift detection and a private provider registry",
       "source": "https://spacelift.io/pricing",
       "billing": "annual",
       "monthlyBasePrice": null
@@ -2918,5 +3308,25 @@
     ]
    }
   }
- }
+ },
+ "presets": [
+  {
+   "id": "post-hcp",
+   "label": "Post-HCP resilience",
+   "description": "After the December 2026 HCP Terraform suspension: raises State custody, Graceful degradation, Exit cost and Cloud credentials to the top weights",
+   "weights": {
+    "25": 5,
+    "26": 5,
+    "27": 4,
+    "7": 5
+   }
+  }
+ ],
+ "credits": [
+  {
+   "label": "\"Terraform platforms compared, December 2026\" (blog.zanidrak.com)",
+   "url": "https://blog.zanidrak.com/terraform/infrastructure/2026/12/11/terraform-platforms-compared.html",
+   "note": "State custody, server replica and cloud-block data cross-checked against this comparison, used with permission"
+  }
+ ]
 }

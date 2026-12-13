@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-import type { Criterion, Platform, EvalData, RankedPlatform, PricingInputs, PricingResult, Gate, BillingMode } from './types'
+import type { Criterion, Platform, EvalData, RankedPlatform, PricingInputs, PricingResult, Gate, BillingMode, WeightPreset } from './types'
 import { computeAllPricingResults, computePricingScore } from './pricing'
 import PricingCalculator from './PricingCalculator'
 import Versus from './Versus'
@@ -112,6 +112,24 @@ function getEffectiveScore(
     return pricingScores[platform.id]
   }
   return platform.scores[index]
+}
+
+export function defaultEnabledGates(gates: Gate[]): Record<string, boolean> {
+  const m: Record<string, boolean> = {}
+  gates.forEach((g) => { m[g.id] = g.defaultEnabled })
+  return m
+}
+
+// A platform is disqualified when it fails any gate the user has enabled.
+export function failedEnabledGates(platform: Platform, gates: Gate[], enabledGates: Record<string, boolean>): Gate[] {
+  return gates.filter((g) => enabledGates[g.id] && platform.gates?.[g.id]?.pass === false)
+}
+
+// Weights for a preset: listed criteria take the preset value, the rest their default.
+export function presetWeights(preset: WeightPreset, criteria: Criterion[]): Record<number, number> {
+  const w: Record<number, number> = {}
+  criteria.forEach((c) => { w[c.id] = preset.weights[String(c.id)] ?? c.defaultWeight })
+  return w
 }
 
 function computeRankings(
@@ -370,6 +388,9 @@ function Sidebar({
   onToggleShowDisqualified,
   sortCriterion,
   onToggleSort,
+  enabledGates,
+  onToggleGate,
+  onApplyPreset,
   isSheet = false,
 }: {
   data: EvalData
@@ -386,6 +407,9 @@ function Sidebar({
   onToggleShowDisqualified: () => void
   sortCriterion: number | null
   onToggleSort: (id: number) => void
+  enabledGates: Record<string, boolean>
+  onToggleGate: (id: string) => void
+  onApplyPreset: (preset: WeightPreset) => void
   isSheet?: boolean
 }) {
   const grouped = useMemo(() => {
@@ -485,6 +509,71 @@ function Sidebar({
         </button>
       </div>
 
+      {data.presets && data.presets.length > 0 && (
+        <div className="px-4 py-3 border-b border-border dark:border-border-dark">
+          <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-2">
+            Weight presets
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {data.presets.map((preset) => {
+              const pw = presetWeights(preset, data.criteria)
+              const active = data.criteria.every((c) => (weights[c.id] ?? c.defaultWeight) === pw[c.id])
+              return (
+                <button
+                  key={preset.id}
+                  onClick={() => onApplyPreset(preset)}
+                  title={preset.description}
+                  aria-pressed={active}
+                  className={`text-[11px] font-semibold px-2 py-1 rounded-md border transition-colors ${
+                    active
+                      ? 'border-accent dark:border-accent-light bg-accent/10 dark:bg-accent-light/10 text-accent dark:text-accent-light'
+                      : 'border-border dark:border-border-dark text-slate-600 dark:text-slate-300 hover:border-accent/40 dark:hover:border-accent-light/40'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {data.gates.length > 0 && (
+        <div className="px-4 py-3 border-b border-border dark:border-border-dark">
+          <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">
+            Gates
+          </div>
+          <p className="text-[10px] text-slate-400 dark:text-slate-500 mb-2 leading-snug">
+            Failing an enabled gate disqualifies a platform.
+          </p>
+          <div className="space-y-1">
+            {data.gates.map((g) => {
+              const on = !!enabledGates[g.id]
+              return (
+                <button
+                  key={g.id}
+                  onClick={() => onToggleGate(g.id)}
+                  role="switch"
+                  aria-checked={on}
+                  title={g.description ?? g.label}
+                  className="flex items-start gap-2 w-full text-left text-xs text-slate-600 dark:text-slate-300"
+                >
+                  <span className="font-mono text-[10px] text-slate-400 mt-0.5 w-5 shrink-0">{g.id}</span>
+                  <span className="flex-1 leading-snug">{g.label}</span>
+                  <span
+                    className={`mt-0.5 shrink-0 inline-flex items-center w-8 h-[18px] rounded-full transition-colors ${on ? 'bg-accent dark:bg-accent-light' : 'bg-slate-300 dark:bg-slate-700'}`}
+                  >
+                    <span
+                      className={`w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : 'translate-x-0.5'}`}
+                    />
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       <div className={`${isSheet ? '' : 'flex-1 overflow-y-auto'} p-2 space-y-4`}>
         {CATEGORY_ORDER.map((cat) => {
           const criteria = grouped[cat]
@@ -544,10 +633,8 @@ function Sidebar({
   )
 }
 
-function DisqualifiedBadge({ platform, gates }: { platform: RankedPlatform; gates: Gate[] }) {
-  const failedLabels = gates
-    .filter((g) => platform.gates?.[g.id] && platform.gates[g.id].pass === false)
-    .map((g) => g.label)
+function DisqualifiedBadge({ platform, gates, enabledGates }: { platform: RankedPlatform; gates: Gate[]; enabledGates: Record<string, boolean> }) {
+  const failedLabels = failedEnabledGates(platform, gates, enabledGates).map((g) => g.label)
 
   // Tooltip is left-anchored: the badge sits near the row's left edge, so a centred one gets squeezed.
   return (
@@ -570,7 +657,57 @@ function DisqualifiedBadge({ platform, gates }: { platform: RankedPlatform; gate
   )
 }
 
-function GatesSection({ platform, gates }: { platform: RankedPlatform; gates: Gate[] }) {
+function IncidentsSection({ platform }: { platform: RankedPlatform }) {
+  if (!platform.incidents || platform.incidents.length === 0) return null
+  return (
+    <div className="mb-3">
+      <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+        Incidents
+        <span className="ml-1.5 normal-case tracking-normal font-normal text-slate-400 dark:text-slate-500">
+          (shown for context, not scored)
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        {platform.incidents.map((inc) => (
+          <div
+            key={`${inc.date}-${inc.title}`}
+            className="flex items-start gap-2 p-2 rounded-lg text-xs bg-red-50 dark:bg-red-950/30"
+          >
+            <AlertCircle size={14} className="shrink-0 mt-0.5 text-score-0" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">{inc.title}</span>
+                <span className="text-slate-400 font-mono text-[10px]">{inc.date}</span>
+              </div>
+              <div className="text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5 space-y-0.5">
+                <div><span className="font-semibold">Status:</span> {inc.status}{inc.duration ? ` · ${inc.duration}` : ''}</div>
+                <div><span className="font-semibold">Scope:</span> {inc.scope}</div>
+                <div>
+                  <span className="font-semibold">Communication:</span> {inc.communication}
+                  {[inc.url, ...(inc.sources ?? []).filter((s) => s !== inc.url)].map((src, i) => (
+                    <a
+                      key={src}
+                      href={src}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-0.5 ml-1 text-accent dark:text-accent-light hover:underline"
+                    >
+                      <LinkIcon size={9} />
+                      {i === 0 ? 'source' : `source ${i + 1}`}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function GatesSection({ platform, gates, enabledGates }: { platform: RankedPlatform; gates: Gate[]; enabledGates: Record<string, boolean> }) {
   if (!platform.gates) return null
   return (
     <div className="mb-3">
@@ -591,6 +728,9 @@ function GatesSection({ platform, gates }: { platform: RankedPlatform; gates: Ga
                 : <XCircle size={14} className="shrink-0 mt-0.5 text-score-0" />}
               <div className="min-w-0">
                 <span className="font-semibold text-slate-700 dark:text-slate-200">{g.label}</span>
+                {!enabledGates[g.id] && (
+                  <span className="ml-1.5 text-[10px] text-slate-400 dark:text-slate-500">(gate off: advisory)</span>
+                )}
                 <div className="text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">
                   {result.evidence}
                   {result.url && (
@@ -621,6 +761,7 @@ function PlatformRow({
   weights,
   scoreLabels,
   gates,
+  enabledGates,
   variantSelections,
   pricingResult,
   hoveredCriterion,
@@ -635,6 +776,7 @@ function PlatformRow({
   weights: Record<number, number>
   scoreLabels: string[]
   gates: Gate[]
+  enabledGates: Record<string, boolean>
   variantSelections: Record<number, string>
   pricingResult: PricingResult | undefined
   hoveredCriterion: number | null
@@ -699,7 +841,7 @@ function PlatformRow({
                   <ExternalLink size={10} className="opacity-0 group-hover/link:opacity-100 transition-opacity shrink-0" />
                 </a>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {platform.disqualified && <DisqualifiedBadge platform={platform} gates={gates} />}
+                  {platform.disqualified && <DisqualifiedBadge platform={platform} gates={gates} enabledGates={enabledGates} />}
                   {platform.rankDelta !== 0 && (
                     <span className={`flex items-center text-[10px] ${platform.rankDelta > 0 ? 'text-score-3' : 'text-score-0'}`}>
                       {platform.rankDelta > 0 ? <TrendingUp size={10} /> : <TrendingDown size={10} />}
@@ -784,7 +926,9 @@ function PlatformRow({
               {platform.tagline}
             </p>
 
-            <GatesSection platform={platform} gates={gates} />
+            <GatesSection platform={platform} gates={gates} enabledGates={enabledGates} />
+
+            <IncidentsSection platform={platform} />
 
             {/* Full score breakdown — visible on all screens when expanded */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
@@ -821,6 +965,18 @@ function PlatformRow({
                       </div>
                       <div className="text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">
                         {rationale}
+                        {platform.sources?.[String(c.id)] && (
+                          <a
+                            href={platform.sources[String(c.id)]}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-0.5 ml-1 text-accent dark:text-accent-light hover:underline"
+                          >
+                            <LinkIcon size={9} />
+                            source
+                          </a>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -843,6 +999,7 @@ export default function App() {
   const [weights, setWeights] = useState<Record<number, number>>({})
   const [variantSelections, setVariantSelections] = useState<Record<number, string>>({})
   const [showDisqualified, setShowDisqualified] = useState(true)
+  const [enabledGates, setEnabledGates] = useState<Record<string, boolean>>({})
   const [pricingInputs, setPricingInputs] = useState<PricingInputs>({ users: 0, resources: 0, runs: 0, stacks: 0 })
   const [darkMode, setDarkMode] = useState(() =>
     window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -894,6 +1051,14 @@ export default function App() {
           if (v !== null) sliderDefaults[key] = v
         })
         if (params.get('dq') === '0') setShowDisqualified(false)
+        // ?gates=G1,G2 lists exactly the enabled gates; 'none' disables all.
+        const gatesParam = params.get('gates')
+        const eg = defaultEnabledGates(d.gates)
+        if (gatesParam !== null) {
+          const ids = gatesParam === 'none' ? [] : gatesParam.split(',').map((x) => x.trim().toUpperCase())
+          d.gates.forEach((g) => { eg[g.id] = ids.includes(g.id) })
+        }
+        setEnabledGates(eg)
         if (params.get('billing') === 'monthly') setBillingMode('monthly')
         const vsParam = params.get('vs')
         if (vsParam) {
@@ -931,7 +1096,7 @@ export default function App() {
     setScrollTarget(null)
     if (!id) return
     setExpandedPlatform(id)
-    if (data.platforms.find((p) => p.id === id)?.disqualified) setShowDisqualified(true)
+    if (data.platforms.some((p) => p.id === id && failedEnabledGates(p, data.gates, enabledGates).length > 0)) setShowDisqualified(true)
     const elementId = `${activeTab === 'pricing' ? 'pricing' : 'platform'}-${id}`
     requestAnimationFrame(() => requestAnimationFrame(() => {
       document.getElementById(elementId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -955,6 +1120,10 @@ export default function App() {
       if (cfg && pricingInputs[key] !== cfg.default) params.set(key, String(pricingInputs[key]))
     })
     if (!showDisqualified) params.set('dq', '0')
+    if (data.gates.some((g) => !!enabledGates[g.id] !== g.defaultEnabled)) {
+      const on = data.gates.filter((g) => enabledGates[g.id]).map((g) => g.id)
+      params.set('gates', on.length ? on.join(',') : 'none')
+    }
     if (billingMode === 'monthly') params.set('billing', 'monthly')
     const sortTarget = data.criteria.find((c) => c.id === sortCriterion)
     if (sortTarget) params.set('sort', paramKey(sortTarget))
@@ -966,7 +1135,7 @@ export default function App() {
     if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       window.history.replaceState(null, '', url)
     }
-  }, [data, weights, variantSelections, pricingInputs, showDisqualified, sortCriterion, billingMode, expandedPlatform, versusSelection, activeTab])
+  }, [data, weights, variantSelections, pricingInputs, showDisqualified, enabledGates, sortCriterion, billingMode, expandedPlatform, versusSelection, activeTab])
 
   // Sync dark mode class
   useEffect(() => {
@@ -982,6 +1151,15 @@ export default function App() {
     const w: Record<number, number> = {}
     data.criteria.forEach((c) => { w[c.id] = c.defaultWeight })
     setWeights(w)
+  }, [data])
+
+  const handleToggleGate = useCallback((id: string) => {
+    setEnabledGates((prev) => ({ ...prev, [id]: !prev[id] }))
+  }, [])
+
+  const handleApplyPreset = useCallback((preset: WeightPreset) => {
+    if (!data) return
+    setWeights(presetWeights(preset, data.criteria))
   }, [data])
 
   const handleVariantChange = useCallback((criterionId: number, variantId: string) => {
@@ -1012,10 +1190,22 @@ export default function App() {
     return map
   }, [data, pricingResults])
 
+  // evaluation.json carries no disqualified flag: it follows from the gates the user has enabled.
+  const evalData = useMemo<EvalData | null>(() => {
+    if (!data) return null
+    return {
+      ...data,
+      platforms: data.platforms.map((p) => ({
+        ...p,
+        disqualified: failedEnabledGates(p, data.gates, enabledGates).length > 0,
+      })),
+    }
+  }, [data, enabledGates])
+
   const ranked = useMemo(() => {
-    if (!data) return []
-    return computeRankings(data.platforms, data.criteria, weights, variantSelections, pricingScoreByPlatform, sortCriterion)
-  }, [data, weights, variantSelections, pricingScoreByPlatform, sortCriterion])
+    if (!evalData) return []
+    return computeRankings(evalData.platforms, evalData.criteria, weights, variantSelections, pricingScoreByPlatform, sortCriterion)
+  }, [evalData, weights, variantSelections, pricingScoreByPlatform, sortCriterion])
 
   const handleToggleSort = useCallback((id: number) => {
     setSortCriterion((prev) => (prev === id ? null : id))
@@ -1205,6 +1395,9 @@ export default function App() {
                 onToggleShowDisqualified={() => setShowDisqualified((v) => !v)}
                 sortCriterion={sortCriterion}
                 onToggleSort={handleToggleSort}
+                enabledGates={enabledGates}
+                onToggleGate={handleToggleGate}
+                onApplyPreset={handleApplyPreset}
                 isSheet
               />
             </div>
@@ -1251,12 +1444,15 @@ export default function App() {
                 onToggleShowDisqualified={() => setShowDisqualified((v) => !v)}
                 sortCriterion={sortCriterion}
                 onToggleSort={handleToggleSort}
+                enabledGates={enabledGates}
+                onToggleGate={handleToggleGate}
+                onApplyPreset={handleApplyPreset}
               />
             </div>
 
             {activeTab === 'versus' ? (
               <Versus
-                data={data}
+                data={evalData ?? data}
                 ranked={ranked}
                 weights={weights}
                 variantSelections={variantSelections}
@@ -1308,6 +1504,7 @@ export default function App() {
                     weights={weights}
                     scoreLabels={data.scoreLabels}
                     gates={data.gates}
+                    enabledGates={enabledGates}
                     variantSelections={variantSelections}
                     pricingResult={pricingResultByPlatform[platform.id]}
                     hoveredCriterion={hoveredCriterion}
@@ -1337,6 +1534,25 @@ export default function App() {
                           {ex.name}
                         </a>
                         {' '}— excluded: {ex.reason}
+                      </span>
+                    ))}
+                  </p>
+                )}
+
+                {data.credits && data.credits.length > 0 && (
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center px-2">
+                    {data.credits.map((cr, i) => (
+                      <span key={cr.url}>
+                        {i > 0 && ' · '}
+                        {cr.note}:{' '}
+                        <a
+                          href={cr.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:text-accent dark:hover:text-accent-light hover:underline"
+                        >
+                          {cr.label}
+                        </a>
                       </span>
                     ))}
                   </p>
