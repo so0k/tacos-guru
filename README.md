@@ -1,13 +1,13 @@
 # tacos.guru
 
-An interactive evaluation tool for comparing TACOS (Terraform Automation & Collaboration Software) platforms. Compare Atlantis, Spacelift, env0, Scalr, Terramate, Stategraph (formerly Terrateam), HCP Terraform, OpenTaco (formerly Digger), Pulumi Cloud, Terragrunt Scale, Atmos, and OTF across 24 weighted criteria — plus 4 hard gates that can disqualify a platform outright and 1 advisory gate — and estimate monthly costs based on your team size, resources, run volume, and number of Terraform states.
+An interactive evaluation tool for comparing TACOS (Terraform Automation & Collaboration Software) platforms. Compare Atlantis, Spacelift, env0, Scalr, Terramate, Stategraph (formerly Terrateam), HCP Terraform, OpenTaco (formerly Digger), Pulumi Cloud, Terragrunt Scale, Atmos, and OTF across 27 weighted criteria — plus 6 gates you can switch on or off, any of which disqualifies a platform when enabled — and estimate monthly costs based on your team size, resources, run volume, and number of Terraform states.
 
 **Live site:** [tacos.guru](https://tacos.guru)
 
 ## Features
 
-- **Evaluation tab** — 24 criteria with adjustable weight sliders. Changing weights recalculates and re-sorts platform scores in real time. Two criteria (Collaboration integration, VCS integration) are scored per-variant — pick your collaboration tool and VCS provider from the sidebar selects and the weighted total updates to match. Expand any platform row to see per-criterion rationales, the gates (pass/fail with evidence + source link), and — for disqualified platforms — which gates failed.
-- **Gates** — G1–G4 are hard gates (no Kubernetes required, self-hosted runners in your cloud account, can run a CDK Terrain synth step, actively maintained). G5 (OpenTofu support) is advisory: it's shown, but missing OpenTofu is penalised through criterion 2 instead of disqualifying. A platform that fails any hard gate is marked **Disqualified**, sorted after qualified platforms, and can be hidden entirely with the "Show disqualified" toggle.
+- **Evaluation tab** — 27 criteria with adjustable weight sliders and weight presets (e.g. *Post-HCP resilience*). Changing weights recalculates and re-sorts platform scores in real time. Two criteria (Collaboration integration, VCS integration) are scored per-variant — pick your collaboration tool and VCS provider from the sidebar selects and the weighted total updates to match. Expand any platform row to see per-criterion rationales (with source links where recorded), the gates (pass/fail with evidence + source link), any recorded incidents, and — for disqualified platforms — which enabled gates failed.
+- **Gates** — six gates, each switchable in the sidebar (and saved in the URL as `?gates=G1,G2,…`). G1–G4 are on by default (no Kubernetes required, self-hosted runners in your cloud account, can run a CDK Terrain synth step, actively maintained). G5 (OpenTofu support) and G6 (recoverable without the vendor) are off by default and shown as advisory. A platform that fails any *enabled* gate is marked **Disqualified**, sorted after qualified platforms, and can be hidden entirely with the "Show disqualified" toggle.
 - **Pricing tab** — 4 input sliders (users, resources under management, monthly runs, Terraform states/workspaces). Auto-selects the cheapest usable tier per platform; quote-only tiers show "Contact sales" instead of a price, and tiers not viable at team scale are labelled accordingly. Override tiers manually by clicking them in the expanded card. The Evaluation tab's "Pricing suitability" criterion is computed live from these same slider inputs, so changing them re-scores every platform.
 
 ## Running locally
@@ -37,25 +37,28 @@ pnpm preview
 All evaluation data lives in a single file: [`public/evaluation.json`](public/evaluation.json)
 
 It contains:
-- **`criteria`** — 24 evaluation criteria with default weights (1–5) and categories (Critical / High / Medium / Low / Nice-to-have). Two criteria carry `variants` (Collaboration integration: Slack / MS Teams; VCS integration: GitHub / GitLab / Bitbucket / Azure DevOps) with a `defaultVariant`.
-- **`gates`** — the 5 gates (G1–G4 hard, G5 advisory) shown on every platform, each with a pass/fail result, evidence text, and a source link.
+- **`criteria`** — 27 evaluation criteria with default weights (1–5) and categories (Critical / High / Medium / Low / Nice-to-have). Two criteria carry `variants` (Collaboration integration: Slack / MS Teams; VCS integration: GitHub / GitLab / Bitbucket / Azure DevOps) with a `defaultVariant`.
+- **`gates`** — the 6 gates, each with a `defaultEnabled` flag; every platform carries a pass/fail result, evidence text, and a source link per gate. Disqualification is computed in the app from the enabled gates, not stored.
 - **`excluded`** — platforms considered but excluded before scoring (e.g. Terrakube — requires Kubernetes), shown as a subtle note below the platform list.
-- **`platforms`** — 12 platforms, each with scores (0–3) per criterion, per-variant scores for the two variant criteria, gate results, a `disqualified` flag, rationale text, and metadata.
+- **`platforms`** — 12 platforms, each with scores (0–3) per criterion, per-variant scores for the two variant criteria, gate results, rationale text, optional per-criterion `sources` URLs, an optional `incidents` list (date, status, scope, how the vendor communicated, source links — shown, never scored), and metadata.
+- **`presets`** — named weight presets (criterion id → weight; unlisted criteria keep their defaults).
+- **`credits`** — third-party sources the data was cross-checked against, shown in the footer.
 - **`pricing`** — tier definitions for each platform including base prices, per-unit costs (including per-stack), feature gates, quote-only/auto-select flags, a source link, and a `pricingScore` mapping (cost bands → 0–3) used to derive the "Pricing suitability" criterion live from the calculator.
 
-Scores and pricing were researched from public vendor documentation in September 2026.
+Scores and pricing were researched from public vendor documentation in September 2026. Criteria 25–27, gate G6, incidents and the Spacelift pricing tiers were added or revised in December 2026, after the HCP Terraform suspension; state custody, server-replica and `cloud`-block data were cross-checked, with permission, against ["Terraform platforms compared, December 2026"](https://blog.zanidrak.com/terraform/infrastructure/2026/12/11/terraform-platforms-compared.html).
 
-### Hard gates
+### Gates
 
-| Gate | Requirement |
-|------|-------------|
-| G1 | No Kubernetes required |
-| G2 | Self-hosted runners in your cloud account |
-| G3 | Can run a CDK Terrain synth step before plan |
-| G4 | Actively maintained: a release in the last 6 months, ≥3 people committing in the last 90 days, and the core team still working on the product |
-| G5 | OpenTofu support (advisory: penalised via criterion 2, never disqualifies) |
+| Gate | Requirement | Default |
+|------|-------------|:-------:|
+| G1 | No Kubernetes required | on |
+| G2 | Self-hosted runners in your cloud account | on |
+| G3 | Can run a CDK Terrain synth step before plan | on |
+| G4 | Actively maintained: a release in the last 6 months, ≥3 people committing in the last 90 days, and the core team still working on the product | on |
+| G5 | OpenTofu support (when off, missing OpenTofu is penalised via criterion 2 only) | off |
+| G6 | Recoverable without the vendor: with the vendor's control plane down, a working plan/apply against current state from a laptop or your own CI within about an hour | off |
 
-A platform failing any gate is disqualified — still shown and scored, but ranked after every qualified platform.
+A platform failing any enabled gate is disqualified — still shown and scored, but ranked after every qualified platform.
 
 ### Evaluation criteria
 
@@ -67,10 +70,10 @@ A platform failing any gate is disqualified — still shown and scored, but rank
 | 4 | RBAC & SSO | **5** | Critical |
 | 5 | Linked-state orchestration | **5** | Critical |
 | 6 | Drift detection | **4** | High |
-| 7 | Cloud credentials (OIDC) | **4** | High |
+| 7 | Cloud credentials (OIDC, incl. secrets blast radius) | **4** | High |
 | 8 | Pricing suitability | **4** | High |
 | 9 | Repo scaffolding & codegen | **4** | High |
-| 10 | State governance & RBAC | **4** | High |
+| 10 | State governance | **4** | High |
 | 11 | Migration from Atlantis | **3** | Medium |
 | 12 | Custom workflows, hooks & gates | **3** | Medium |
 | 13 | Private module registry | **3** | Medium |
@@ -85,8 +88,13 @@ A platform failing any gate is disqualified — still shown and scored, but rank
 | 22 | Ephemeral environments | **1** | Nice-to-have |
 | 23 | Terraform provider | **1** | Nice-to-have |
 | 24 | Multi-cloud support | **1** | Nice-to-have |
+| 25 | State custody | **3** | High |
+| 26 | Graceful degradation | **3** | High |
+| 27 | Exit cost | **2** | Medium |
 
-All weights are adjustable in the app, and the max weighted score is computed from the current weights rather than hardcoded — with default weights (total 80) it's **240** (weight total × 3).
+All weights are adjustable in the app, and the max weighted score is computed from the current weights rather than hardcoded — with default weights (total 88) it's **264** (weight total × 3).
+
+The **Post-HCP resilience** preset raises State custody and Graceful degradation to 5, Exit cost to 4, and Cloud credentials to 5.
 
 ## Submitting corrections
 
