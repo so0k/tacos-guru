@@ -1872,6 +1872,121 @@
      ]
     }
    ]
+  },
+  {
+   "id": "stackweaver",
+   "name": "Stackweaver",
+   "url": "https://stackweaver.sh",
+   "icon": "Layers",
+   "color": "#7C3AED",
+   "scores": [
+    1,
+    3,
+    2,
+    2,
+    1,
+    2,
+    3,
+    3,
+    0,
+    2,
+    0,
+    2,
+    2,
+    0,
+    0,
+    0,
+    1,
+    2,
+    2,
+    0,
+    0,
+    0,
+    3,
+    3,
+    2,
+    1,
+    1
+   ],
+   "rationales": [
+    "No pre-plan hooks, so Git-driven runs cannot synth yet. CDK Terrain works from CI or the cdktn CLI: tested on 2026-12-29 with two linked TypeScript stacks (plan, apply, change, destroy), one workspace per stack. No affected-stack detection beyond path filters.",
+    "OpenTofu is the only engine. The version is selectable per workspace; exact versions and constraints.",
+    "One launcher binary or image joins an agent pool from a Linux host, a container or Kubernetes, with custom run images per workspace. No documented rootless image builds.",
+    "OIDC SSO (Entra ID, Okta, Cognito, generic) with group-to-team mapping, and team roles at organization, project and workspace level. No SAML.",
+    "TFC-style run triggers queue downstream runs after an apply. No DAG, no ordered multi-state change.",
+    "Scheduled drift checks per workspace, or enforced for the whole organization. No automatic remediation.",
+    "Short-lived workload tokens for AWS, Azure, GCP and Vault per run; no static keys needed.",
+    "Self-hosted (TCO), computed from the calculator",
+    "No codegen or scaffolding. Workspaces are managed with the tfe provider or the API.",
+    "Per-workspace state read/write access, state versions, recovery of deleted workspaces with their state, and an audit trail whose integrity can be verified. No resource-level RBAC.",
+    "No Atlantis migration guide or atlantis.yaml import; only a guide from Terraform Cloud and Enterprise.",
+    "Run tasks before and after plan and apply, advisory or mandatory, plus custom run images. No shell steps in the runner.",
+    "Private registry for modules and providers, published from VCS tags or the API. Not monorepo-friendly.",
+    "No cost estimation. The organization setting exists only for TFE API compatibility.",
+    "No built-in OPA/Sentinel. A mandatory run task can call an external policy service.",
+    "No AI review.",
+    "Workspace notifications over webhook, Slack and Microsoft Teams, one-way; no interactive approvals.",
+    "GitHub App and Azure DevOps with speculative PR plans and commit statuses, no PR comments. Any other Git server is polled, without PR plans.",
+    "Prometheus metrics, webhooks and an audit API. No OTel export.",
+    "No resource or dependency graph.",
+    "No released MCP server.",
+    "No ephemeral environments or TTL.",
+    "The stock hashicorp/tfe provider works (67 of 69 tested fixtures) and a native provider covers the rest.",
+    "Any OpenTofu provider, with workload identity for AWS, Azure and GCP. Also runs Ansible, including AWX migrations.",
+    "State goes through the TFE-compatible cloud/remote backend into S3-compatible object storage you own.",
+    "Nothing phones home and there is no licence check, but with your instance down its state API, locks and variables are down too. Backup and restore are documented; state files can be read from your own bucket's backup.",
+    "Standard tfstate, pulled per workspace, and variables through the TFE-compatible API. A cloud block sits in every root module and there is no bulk export."
+   ],
+   "variants": {
+    "17": {
+     "slack": 1,
+     "teams": 1
+    },
+    "18": {
+     "github": 2,
+     "gitlab": 0,
+     "bitbucket": 0,
+     "azure_devops": 2
+    }
+   },
+   "gates": {
+    "G1": {
+     "pass": true,
+     "evidence": "Docker Compose on a single VM is a documented install. Kubernetes is supported through a Helm chart but not needed.",
+     "url": "https://stackweaver.sh/docs/get-started/self-hosting/docker-compose"
+    },
+    "G2": {
+     "pass": true,
+     "evidence": "Launchers join an agent pool from your own servers and run plans and applies there.",
+     "url": "https://stackweaver.sh/docs/user-guides/launchers"
+    },
+    "G3": {
+     "pass": true,
+     "evidence": "No pre-plan hooks in the runner yet, so VCS-driven runs cannot synth. CI-driven runs work: npm ci, cdktn synth, then tofu plan/apply with a cloud block, or cdktn plan/deploy directly. Tested by the Stackweaver team with cdktn 0.25.3 and OpenTofu 1.13.12, remote execution, two linked stacks. A stack that reads another one's state needs its own API token as a workspace variable.",
+     "url": "https://stackweaver.sh/docs/user-guides/opentofu/migrating-from-terraform-cloud"
+    },
+    "G4": {
+     "pass": false,
+     "evidence": "Not verifiable: development happens in a private monorepo, and a bot publishes to the public repositories, so their history does not show who commits. Releases are frequent (several API releases per week in December 2026).",
+     "url": "https://github.com/vhco-pro/stackweaver-api/releases"
+    },
+    "G5": {
+     "pass": true,
+     "evidence": "OpenTofu is the native engine.",
+     "url": "https://stackweaver.sh/docs/features/opentofu/workspace-editing"
+    },
+    "G6": {
+     "pass": false,
+     "evidence": "The Stackweaver instance is the backend: with it down, a plan against current state needs the instance restored, or state taken from your bucket and the backend rewritten. No vendor is involved, but the self-hosted server is a single point of failure.",
+     "url": "https://stackweaver.sh/docs/get-started/self-hosting/backup-and-restore"
+    }
+   },
+   "tagline": "Self-hosted TFE-compatible platform for OpenTofu and Ansible (source-available, BSL 1.1)",
+   "sources": {
+    "25": "https://stackweaver.sh/docs/get-started/self-hosting/backup-and-restore",
+    "26": "https://stackweaver.sh/docs/get-started/self-hosting/backup-and-restore",
+    "27": "https://stackweaver.sh/docs/user-guides/opentofu/migrating-from-terraform-cloud"
+   }
   }
  ],
  "scoreLabels": [
@@ -3302,6 +3417,43 @@
       },
       "notes": "Same instance always on (~$125–250) + storage/IP; DIY LLM plan review via hooks adds ~$0.06/review (Sonnet-class model)",
       "source": "https://www.runatlantis.io/docs/deployment",
+      "billing": "usage",
+      "monthlyBasePrice": null
+     }
+    ]
+   },
+   "stackweaver": {
+    "model": "Self-hosted (source-available)",
+    "description": "Free to self-host under BSL 1.1; cost is hosting plus operations",
+    "tiers": [
+     {
+      "name": "Self-hosted (TCO)",
+      "basePrice": 135,
+      "includedUsers": null,
+      "includedResources": null,
+      "includedRuns": null,
+      "includedStacks": null,
+      "perUser": 0,
+      "perResource": 0,
+      "perRun": 0,
+      "perStack": 0,
+      "maxUsers": null,
+      "maxResources": null,
+      "maxRuns": null,
+      "maxStacks": null,
+      "estimated": true,
+      "quoteOnly": false,
+      "autoSelect": true,
+      "features": {
+       "privateWorkers": true,
+       "opa": false,
+       "driftDetection": true,
+       "samlSso": false,
+       "auditLog": true,
+       "registry": true
+      },
+      "notes": "Same hosting estimate as OTF (EC2 + RDS + ALB + agents), not measured; plus ~0.1–0.2 FTE ops",
+      "source": "https://stackweaver.sh/docs/get-started/self-hosting",
       "billing": "usage",
       "monthlyBasePrice": null
      }
