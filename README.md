@@ -1,6 +1,6 @@
 # tacos.guru
 
-An interactive evaluation tool for comparing TACOS (Terraform Automation & Collaboration Software) platforms. Compare Atlantis, Spacelift, env0, Scalr, Terramate, Stategraph (formerly Terrateam), HCP Terraform, OpenTaco (formerly Digger), Pulumi Cloud, Terragrunt Scale, Atmos, and OTF across 27 weighted criteria — plus 6 gates you can switch on or off, any of which disqualifies a platform when enabled — and estimate monthly costs based on your team size, resources, run volume, and number of Terraform states.
+An interactive evaluation tool for comparing TACOS (Terraform Automation & Collaboration Software) platforms. Compare Atlantis, Spacelift, env0, Scalr, Terramate, Stategraph (formerly Terrateam), HCP Terraform, OpenTaco (formerly Digger), Pulumi Cloud, Terragrunt Scale, Atmos, OTF, and Stackweaver across 27 weighted criteria — plus 6 gates you can switch on or off, any of which disqualifies a platform when enabled — and estimate monthly costs based on your team size, resources, run volume, and number of Terraform states.
 
 **Live site:** [tacos.guru](https://tacos.guru)
 
@@ -40,7 +40,7 @@ It contains:
 - **`criteria`** — 27 evaluation criteria with default weights (1–5) and categories (Critical / High / Medium / Low / Nice-to-have). Two criteria carry `variants` (Collaboration integration: Slack / MS Teams; VCS integration: GitHub / GitLab / Bitbucket / Azure DevOps) with a `defaultVariant`.
 - **`gates`** — the 6 gates, each with a `defaultEnabled` flag; every platform carries a pass/fail result, evidence text, and a source link per gate. Disqualification is computed in the app from the enabled gates, not stored.
 - **`excluded`** — platforms considered but excluded before scoring (e.g. Terrakube — requires Kubernetes), shown as a subtle note below the platform list.
-- **`platforms`** — 12 platforms, each with scores (0–3) per criterion, per-variant scores for the two variant criteria, gate results, rationale text, optional per-criterion `sources` URLs, an optional `incidents` list (date, status, scope, how the vendor communicated, source links — shown, never scored), and metadata.
+- **`platforms`** — 13 platforms, each with scores (0–3) per criterion, per-variant scores for the two variant criteria, gate results, rationale text, optional per-criterion `sources` URLs, an optional `incidents` list (date, status, scope, how the vendor communicated, source links — shown, never scored), and metadata.
 - **`presets`** — named weight presets (criterion id → weight; unlisted criteria keep their defaults).
 - **`credits`** — third-party sources the data was cross-checked against, shown in the footer.
 - **`pricing`** — tier definitions for each platform including base prices, per-unit costs (including per-stack), feature gates, quote-only/auto-select flags, a source link, and a `pricingScore` mapping (cost bands → 0–3) used to derive the "Pricing suitability" criterion live from the calculator.
